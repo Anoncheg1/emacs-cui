@@ -458,24 +458,50 @@ to preserve original buffer point and narrowing state."
 
 
 (defun cui-optional-markdown-folding-shifttab-advice (orig-fun &rest args)
-  "Advice for cycle markdown headers in cui block with Shift-TAB.
-ORIG-FUN is `org-shifttab' with its ARGS.
-TODO: May cause error at `org-element--parse-to' at `re-search-forward'."
-  (cui--debug "cui-optional-markdown-folding-shifttab-advice N1") ; %s %s" (bound-and-true-p cui-mode) (cui-block-p))
-  (if (and (bound-and-true-p cui-mode)
-           ;; if there is markdown headers in cui block
-           (save-excursion
-             (let ((block-region (cui-block--region)))
-               (when block-region
-                 (let ((block-beg (car block-region))
-                       (block-end (cdr block-region)))
-                   (goto-char block-beg)
-                   (re-search-forward cui-block--markdown-header-re block-end t))))))
+  "Cycle Markdown headers in a CUI block on Shift-TAB, delegating to ORIG-FUN.
 
-      (progn (cui--debug "cui-optional-markdown-folding-shifttab-advice N2")
-      (cui-optional-cycle-block))
-    ;; else
-    (apply orig-fun args)))
+ORIG-FUN is `org-shifttab' with ARGS.  Outside `cui-mode' or a `cui'
+block, or when the block has no Markdown headers, call ORIG-FUN.  Inside
+such a block with Markdown headers: reveal ancestor context and show
+block Markdown content when hidden, or toggle Markdown header
+visibility otherwise."
+  (cui--debug "cui-optional-markdown-folding-shifttab-advice N1: mode=%s block=%s"
+              (bound-and-true-p cui-mode)
+              (cui-block-p))
+  (let ((block-region (when (bound-and-true-p cui-mode)
+                        (cui-block--region))))
+    (org-element-cache-reset) ; prevent org parsing errors.
+    (if (not block-region)
+        (progn
+          (cui--debug "cui-optional-markdown-folding-shifttab-advice N2")
+          (apply orig-fun args))
+      ;; else
+      (let* ((p (point))
+             (block-beg (car block-region))
+             (block-end (cdr block-region))
+             (org-hidden-p (progn
+                             (goto-char block-beg)
+                             (org-fold-folded-p (point) 'headline)))
+             (markdown-headers-exist-p (and (stringp cui-block--markdown-header-re)
+                                            (not (string-empty-p cui-block--markdown-header-re))
+                                            (progn (goto-char block-beg)
+                                                   (re-search-forward cui-block--markdown-header-re block-end t)))))
+        (goto-char p)
+        (if (not markdown-headers-exist-p)
+            (progn
+              (cui--debug "cui-optional-markdown-folding-shifttab-advice N3")
+              (apply orig-fun args))
+          ;; else
+          (if org-hidden-p
+              ;; was hidden
+              (progn
+                (cui--debug "cui-optional-markdown-folding-shifttab-advice N4 show org header and show markdown")
+                (org-fold-show-context 'ancestors)
+                ;; (apply orig-fun args)
+                (cui-optional--show-region-text-prop block-beg block-end)) ; show
+            ;; else visible
+            (cui--debug "cui-optional-markdown-folding-shifttab-advice N5")
+            (cui-optional-cycle-block)))))))
 
 
 ;; -=-= Quite region or word at postion at line
