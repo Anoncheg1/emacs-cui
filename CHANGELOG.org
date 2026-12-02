@@ -1,5 +1,13 @@
 # -*- mode: org -*-
 
+* v1.0 [2026-12-02 Wed]
+
+- Added pre-send hooks and improved block navigation/markdown formatting.
+
+- Improved block detection and HTTP retrieval reliability.
+
+- Fixed highlighting, folding, link conversion, compatibility, CI, and tests.
+
 * v0.4 [2026-11-02 Mon]
 
 ** Functional changes:
