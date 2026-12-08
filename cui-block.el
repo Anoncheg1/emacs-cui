@@ -2531,9 +2531,16 @@ Protects quote lines, table rows, and inline `*...*' / `**...**' spans."
 ;;             (goto-char line-start)
 ;;             (forward-line -1)))))
 ;;     end-marker))
-;;
+
 (defun cui-block--apply-to-region-lines (func start end &rest args)
-  "..."
+  "Apply FUNC to each non-empty line in START..END with ARGS.
+Calls FUNC as (FUNC line-start line-end . ARGS) per line, walking
+bottom to top so edits by FUNC do not disturb the lines above.
+START and END may be a current buffer positions or markers.
+If END at begining of line we skip it.  We process line at which START
+ located.
+Executes in non-`org-mode' as well.
+Returns a marker at the adjusted END position."
   (cui--debug "cui-block--apply-to-region-lines %s %s %s %s" func start end args)
   (let ((end-marker (copy-marker end))
         (fill-nobreak-predicate (cons #'cui-block-fill-predicate-to-nobreak-lines
@@ -2659,8 +2666,8 @@ Interacive function for cui block, like `org-fill-paragraph', that fill
  message or whole block.
 Optional arguments:
 - JUSTIFY is parameter of `fill-paragraph'.
-- if REGION is non-nil and  Transient Mark mode is enabled and the mark is active,
-fill each of the elements in the active region.
+- if REGION is non-nil and Transient Mark mode is enabled and the mark
+ is active, fill each of the elements in the active region.
 - if REGION is nil fill the current element or current line.
 Return t paragraph was filled-changed."
   (interactive (progn
