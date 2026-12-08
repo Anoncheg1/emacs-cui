@@ -332,7 +332,7 @@
     (should (string= (buffer-string) "see 1\n- 3 and 5–9 — \nok"))))
 
 ;; -=-= For `cui-optional-quote-word-or-region'
-(ert-deftest test-cui-quote-no-region ()
+(ert-deftest cui-optional--test-cui-quote-no-region ()
   "Word-at-point branch: nothing, degenerate, already-quoted, and happy path."
   ;; nothing under point -> unchanged
   (with-temp-buffer
@@ -372,7 +372,7 @@
   ;;   (should (equal (buffer-string) "`foo` bar")))
   )
 
-(ert-deftest test-cui-quote-region ()
+(ert-deftest cui-optional--test-cui-quote-region ()
   "Region branch: single-line happy path and already-quoted guard."
   ;; active single-line region -> quoted once
   (with-temp-buffer
@@ -414,9 +414,17 @@
     (insert "**goto-char**\n    v")
     (goto-char (+ 5 (point-min)))
     (cui-optional-quote-word-or-region)
+    ;; (print (list (region-beginning) (region-end))))
     (should (= (point) 13))
     (setq res (buffer-string))
     (should (string-equal res "**`goto-char`**\n    v")))
+
+  (with-temp-buffer
+    (insert "*goto-char*\n    v")
+    (goto-char (+ 5 (point-min)))
+    (cui-optional-quote-word-or-region)
+    (setq res (buffer-string))
+    (should (string-equal res "*`goto-char`*\n    v")))
 
   (with-temp-buffer
     (emacs-lisp-mode)
@@ -440,7 +448,7 @@
 
 ;; -=-= For `cui-block-mark-step-word'
 ;;; --- include-separators: bold ---
-(ert-deftest test-bold-without-separators ()
+(ert-deftest cui-optional--test-bold-without-separators ()
   "Without include-separators, `**goto-char**' yields just `goto-char'."
   (with-temp-buffer
     (insert "**goto-char**")
@@ -449,11 +457,11 @@
       (should (equal (buffer-substring-no-properties (car r) (cadr r))
                      "goto-char")))))
 
-(ert-deftest test-bold-with-separators ()
+(ert-deftest cui-optional--test-bold-with-separators ()
   "With include-separators, `**goto-char**' yields the whole span."
   (with-temp-buffer
     (insert "**goto-char**")
-    (goto-char (point-min))
+    ;; (cui-block-mark-step-word (+ (point-min) 2) nil nil t))
     (let ((r (cui-block-mark-step-word (+ (point-min) 2) nil nil t)))
       (should (equal (buffer-substring-no-properties (car r) (cadr r))
                      "**goto-char**")))))

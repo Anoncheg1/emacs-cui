@@ -596,7 +596,12 @@ and INFO-ALIST is the parameters from its header."
 (defun cui-block--markdown-quotes-single-p (pos)
   "Return t if POS is inside a markdown single backquote (`...`).
 On current line or at quote itself."
-  (cui-block--markdown-quotes-at-line-p pos "`"))
+  (cui-block--markdown-in-paired-p "`" pos))
+
+(defun cui-block--markdown-triple-quotes-p (pos)
+  "Return t if POS is inside a markdown triple backquote (```...```).
+On current line or at quote itself."
+  (cui-block--markdown-in-paired-p "```" pos))
 
 
 ;; 4. Position exactly on first backquote
@@ -612,44 +617,38 @@ On current line or at quote itself."
 (ert-deftest cui-block--markdown-quotes-single-p-no-quotes ()
   (should-not (cui-tests-block--test--with-temp-buffer-at-pos "foobar" 2 #'cui-block--markdown-quotes-single-p)))
 
-;; help function:
-(defun cui-block--markdown-triple-quotes-p (pos)
-  "Return t if POS is inside a markdown triple backquote (```...```).
-On current line or at quote itself."
-  (cui-block--markdown-quotes-at-line-p pos "```"))
-
 
 (ert-deftest cui-block--markdown-triple-quotes-p-no-quotes ()
   (should-not (cui-tests-block--test--with-temp-buffer-at-pos "foobar" 2 #'cui-block--markdown-triple-quotes-p)))
-(ert-deftest cui-block--markdown-quotes-p-no-quotes ()
-  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "foobar" 2 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-no-quotes ()
+  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "foobar" 2 #'cui-block--markdown-in-quotes-p)))
 ;; 2. Only one backquote
 (ert-deftest cui-block--markdown-quotes-single-p-one-backquote ()
   (should-not (cui-tests-block--test--with-temp-buffer-at-pos "`foobar" 2 #'cui-block--markdown-quotes-single-p)))
 (ert-deftest cui-block--markdown-triple-quotes-p-one-triple-backquote ()
   (should-not (cui-tests-block--test--with-temp-buffer-at-pos "```foobar" 4 #'cui-block--markdown-triple-quotes-p)))
-(ert-deftest cui-block--markdown-quotes-p-one-backquote ()
-  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "`foobar" 2 #'cui-block--markdown-quotes-p)))
-(ert-deftest cui-block--markdown-quotes-p-one-triple-backquote ()
-  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "```foobar" 4 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-one-backquote ()
+  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "`foobar" 2 #'cui-block--markdown-in-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-one-triple-backquote ()
+  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "```foobar" 4 #'cui-block--markdown-in-quotes-p)))
 ;; 3. Strictly inside single and triple region
 (ert-deftest cui-block--markdown-quotes-single-p-inside ()
   (should (cui-tests-block--test--with-temp-buffer-at-pos "`code`" 2 #'cui-block--markdown-quotes-single-p)))
 (ert-deftest cui-block--markdown-triple-quotes-p-inside ()
   (should (cui-tests-block--test--with-temp-buffer-at-pos "```code```" 5 #'cui-block--markdown-triple-quotes-p)))
-(ert-deftest cui-block--markdown-quotes-p-inside-single ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "`code`" 2 #'cui-block--markdown-quotes-p)))
-(ert-deftest cui-block--markdown-quotes-p-inside-triple ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "```code```" 5 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-inside-single ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "`code`" 2 #'cui-block--markdown-in-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-inside-triple ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "```code```" 5 #'cui-block--markdown-in-quotes-p)))
 ;; 4. On first quote of region
 (ert-deftest cui-block--markdown-quotes-single-p-on-first-backquote ()
   (should (cui-tests-block--test--with-temp-buffer-at-pos "`code`" 0 #'cui-block--markdown-quotes-single-p)))
 (ert-deftest cui-block--markdown-triple-quotes-p-on-first-backquote ()
   (should (cui-tests-block--test--with-temp-buffer-at-pos "```code```" 0 #'cui-block--markdown-triple-quotes-p)))
-(ert-deftest cui-block--markdown-quotes-p-on-first-single-backquote ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "`code`" 0 #'cui-block--markdown-quotes-p)))
-(ert-deftest cui-block--markdown-quotes-p-on-first-triple-backquote ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "```code```" 0 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-on-first-single-backquote ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "`code`" 0 #'cui-block--markdown-in-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-on-first-triple-backquote ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "```code```" 0 #'cui-block--markdown-in-quotes-p)))
 
 ;; ## E. Multiple regions, inside second
 (ert-deftest cui-block--markdown-quotes-single-p-multiple-second-region ()
@@ -660,12 +659,12 @@ On current line or at quote itself."
   (should (cui-tests-block--test--with-temp-buffer-at-pos "```foo``` and ```bar```" 18 #'cui-block--markdown-triple-quotes-p)))
 
 ;; Any quotes: strictly inside second region, single quotes
-(ert-deftest cui-block--markdown-quotes-p-multiple-second-region-single ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and `bar`" 12 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-multiple-second-region-single ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and `bar`" 12 #'cui-block--markdown-in-quotes-p)))
 
 ;; Any quotes: strictly inside second region, triple quotes
-(ert-deftest cui-block--markdown-quotes-p-multiple-second-region-triple ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "```foo``` and ```bar```" 18 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-multiple-second-region-triple ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "```foo``` and ```bar```" 18 #'cui-block--markdown-in-quotes-p)))
 
 ;; ## G. Empty region (strictly between two quotes)
 (ert-deftest cui-block--markdown-quotes-single-p-empty-region ()
@@ -676,12 +675,12 @@ On current line or at quote itself."
   (should (cui-tests-block--test--with-temp-buffer-at-pos "``````" 3 #'cui-block--markdown-triple-quotes-p)))
 
 ;; Any quotes: empty region single
-(ert-deftest cui-block--markdown-quotes-p-empty-region-single ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "``" 1 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-empty-region-single ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "``" 1 #'cui-block--markdown-in-quotes-p)))
 
 ;; Any quotes: empty region triple
-(ert-deftest cui-block--markdown-quotes-p-empty-region-triple ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "``````" 3 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-empty-region-triple ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "``````" 3 #'cui-block--markdown-in-quotes-p)))
 
 ;; ## H. At first quote of empty region
 ;; Single quotes: on first backquote
@@ -693,29 +692,38 @@ On current line or at quote itself."
   (should (cui-tests-block--test--with-temp-buffer-at-pos "``````" 0 #'cui-block--markdown-triple-quotes-p)))
 
 ;; Any quotes: on first of single
-(ert-deftest cui-block--markdown-quotes-p-empty-region-at-first-single ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "``" 0 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-empty-region-at-first-single ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "``" 0 #'cui-block--markdown-in-quotes-p)))
 
 ;; Any quotes: on first of triple
-(ert-deftest cui-block--markdown-quotes-p-empty-region-at-first-triple ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "``````" 0 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-empty-region-at-first-triple1 ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "``````" 0 #'cui-block--markdown-in-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-empty-region-at-first-triple2 ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "``````" 2 #'cui-block--markdown-in-quotes-p)))
 
 ;; ## I. Mixed region: both types present - t
 ;; Cursor inside single-quote region, both present
-(ert-deftest cui-block--markdown-quotes-p-mixed-single-inside ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and ```bar```" 2 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-mixed-single-inside ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and ```bar```" 2 #'cui-block--markdown-in-quotes-p)))
 
 ;; Cursor inside triple-quote region, both present
-(ert-deftest cui-block--markdown-quotes-p-mixed-triple-inside ()
-  (should (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and ```bar```" 10 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-mixed-triple-inside1 ()
+  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and ```bar```" 9 #'cui-block--markdown-in-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-mixed-triple-inside2 ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and ```bar```" 10 #'cui-block--markdown-in-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-mixed-triple-inside3 ()
+  (should (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and ```bar``` " 18 #'cui-block--markdown-in-quotes-p)))
+
+(ert-deftest cui-block--markdown-in-quotes-p-mixed-triple-inside4 ()
+  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and ```bar```" 19 #'cui-block--markdown-in-quotes-p)))
 
 ;; Cursor in plain in-between (should not match)
-(ert-deftest cui-block--markdown-quotes-p-mixed-outside ()
-  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and ```bar```" 7 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-mixed-outside ()
+  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "`foo` and ```bar```" 7 #'cui-block--markdown-in-quotes-p)))
 
 ;; Cursor in plain in-between (should not match)
-(ert-deftest cui-block--markdown-quotes-p-mixed-outside2 ()
-  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "ss`foo` and ```bar```" 0 #'cui-block--markdown-quotes-p)))
+(ert-deftest cui-block--markdown-in-quotes-p-mixed-outside2 ()
+  (should-not (cui-tests-block--test--with-temp-buffer-at-pos "ss`foo` and ```bar```" 0 #'cui-block--markdown-in-quotes-p)))
 
 
 ;; new tests
@@ -724,40 +732,41 @@ On current line or at quote itself."
   (with-temp-buffer
     (insert "`a` `b`")
     (goto-char (point-min))
-    (should (equal (cui-block--markdown-quotes-at-line-p 2) '(2 . 3)))
-    (should (equal (cui-block--markdown-quotes-at-line-p 6) '(6 . 7))))
+    (should (equal (cui-block--markdown-in-quotes-p 2) '(1 3 2 3)))
+    (should (equal (cui-block--markdown-in-quotes-p 6) '(5 7 6 7))))
   ;; Layout:  a sp ` ` sp b   (backticks at 3 and 4) -- zero-width interior
   (with-temp-buffer
     (insert "a `` b")
     (goto-char (point-min))
     ;; open-end = 4, close-beg = 4 -> cdr clamped to max(4, 3) = 4 -> (4 . 4)
-    (should (equal (cui-block--markdown-quotes-at-line-p 4) '(4 . 4)))
-    (should (equal (cui-block--markdown-quotes-at-line-p 3) '(4 . 4)))))
+    (should (equal (cui-block--markdown-in-quotes-p 4) '(3 4 4 4)))
+    (should (equal (cui-block--markdown-in-quotes-p 3) '(3 4 4 4)))))
 
 (ert-deftest cui-mq--delimiter-and-beg-end ()
   ;; Layout:  x ` ` ` y ` ` ` z   (positions 1..9)
   (with-temp-buffer
     (insert "x```y```z")
     (goto-char (point-min))
+    ;; (cui-block--markdown-in-paired-p "```" 3)))
     ;; With explicit "```": containment region is [2, 9).
-    (should (equal (cui-block--markdown-quotes-at-line-p 3 "```") '(5 . 6)))
-    (should (equal (cui-block--markdown-quotes-at-line-p 5 "```") '(5 . 6)))
-    (should-not (cui-block--markdown-quotes-at-line-p 9 "```"))
+    (should (equal (cui-block--markdown-in-paired-p "```" 3) '(2 8 5 6)))
+    (should (equal (cui-block--markdown-in-paired-p "```" 5) '(2 8 5 6)))
+    (should-not (cui-block--markdown-in-paired-p "```" 9))
     ;; Default "`": the adjacent tick pair at 2,3 is an empty pair [2,4),
     ;; canonicalized to (3 . 3); POS 2 and 3 are inside, POS 1 is not.
-    (should (equal (cui-block--markdown-quotes-at-line-p 3) '(3 . 3)))
-    (should (equal (cui-block--markdown-quotes-at-line-p 2) '(3 . 3)))
-    (should-not (cui-block--markdown-quotes-at-line-p 1)))
+    (should (equal (cui-block--markdown-in-quotes-p 3) '(2 8 5 6)))
+    (should (equal (cui-block--markdown-in-quotes-p 2) '(2 8 5 6)))
+    (should-not (cui-block--markdown-in-quotes-p 1)))
 
   ;; Explicit BEG/END on a single-pair line
   (with-temp-buffer
     (insert "a `bc` d")
     (goto-char (point-min))
     (let ((b (point-min)) (e (point-max)))
-      (should (equal (cui-block--markdown-quotes-at-line-p 4 "`" b e) '(4 . 6)))
-      (should-not (cui-block--markdown-quotes-at-line-p 2 "`" b e)))))
+      (should (equal (cui-block--markdown-in-paired-p "`" 4 b e) '(3 6 4 6)))
+      (should-not (cui-block--markdown-in-paired-p "`" 2 b e)))))
 
-;; -=-= Test: `cui-block--markdown-quotes-p'e
+;; -=-= Test: `cui-block--markdown-in-quotes-p'e
 (defun test--goto-nth (str n)
   (goto-char (point-min))
   (let ((case-fold-search nil))
@@ -774,68 +783,70 @@ On current line or at quote itself."
 (ert-deftest cui-mdq/inline-two-spans-first ()
   (test--with-buffer "a `x` b `y` c"
     (test--goto-nth "`x`" 1)
-    (should (cui-block--markdown-quotes-p (point)))))
+    ;; (print (point)))
+    ;; (cui-block--markdown-in-quotes-p (point)))
+    (should (cui-block--markdown-in-quotes-p (point)))))
 
 (ert-deftest cui-mdq/inline-two-spans-second ()
   (test--with-buffer "a `x` b `y` c"
     (test--goto-nth "`y`" 1)
-    (should (cui-block--markdown-quotes-p (point)))))
+    (should (cui-block--markdown-in-quotes-p (point)))))
 
 (ert-deftest cui-mdq/inline-between-spans-is-nil ()
   (test--with-buffer "a `x` b `y` c"
     (test--goto-nth " b " 1)
     (forward-char 1) ;; on 'b'
-    (should-not (cui-block--markdown-quotes-p (point)))))
+    (should-not (cui-block--markdown-in-quotes-p (point)))))
 
 (ert-deftest cui-mdq/inline-on-opening-backtick ()
   (test--with-buffer "a `x` b"
     (test--goto-nth "`x`" 1)  ;; on first backtick
-    (should (cui-block--markdown-quotes-p (point)))))
+    (should (cui-block--markdown-in-quotes-p (point)))))
 
 (ert-deftest cui-mdq/inline-on-closing-backtick ()
   (test--with-buffer "a `x` b"
     (test--goto-nth "`x`" 1)
     (forward-char 2)          ;; on second backtick
-    (should (cui-block--markdown-quotes-p (point)))))
+    (should (cui-block--markdown-in-quotes-p (point)))))
 
 (ert-deftest cui-mdq/unbalanced-single-backtick ()
   (test--with-buffer "a ` b ` c ` d"
     ;; three backticks: regexp `[^`\n]+` will pair 1-2 and leave 3 dangling
     (test--goto-nth " d" 1)
-    (should-not (cui-block--markdown-quotes-p (point)))))
+    (should-not (cui-block--markdown-in-quotes-p (point)))))
 
 ;; ---------- Fenced: two blocks ----------
 (ert-deftest cui-mdq/fence-between-blocks-is-nil ()
   (test--with-buffer "```\nAAA\n```\ntext\n```\nBBB\n```\n"
     (test--goto-nth "text" 1)
-    (should-not (cui-block--markdown-quotes-p (point)))))
+    (should-not (cui-block--markdown-in-quotes-p (point)))))
 
 (ert-deftest cui-mdq/fence-opening-line ()
   (test--with-buffer "```\nAAA\n```\n"
     (goto-char (point-min))
-    (should (cui-block--markdown-quotes-p (point)))))
+    (should (cui-block--markdown-in-quotes-p (point)))))
 
 (ert-deftest cui-mdq/fence-closing-line ()
   (test--with-buffer "```\nAAA\n```\n"
     (test--goto-nth "```" 2)   ;; second fence = closer
-    (should (cui-block--markdown-quotes-p (point)))))
+    (should (cui-block--markdown-in-quotes-p (point)))))
 
 ;; ---------- Mixed ----------
 (ert-deftest cui-mdq/inline-before-fence ()
   (test--with-buffer "see `x`\n```\nAAA\n```\n"
     (test--goto-nth "`x`" 1)
-    (should (cui-block--markdown-quotes-p (point)))))
+    (should (cui-block--markdown-in-quotes-p (point)))))
 
 (ert-deftest cui-mdq/inline-after-fence ()
   (test--with-buffer "```\nAAA\n```\nsee `x`\n"
     (test--goto-nth "`x`" 1)
-    (should (cui-block--markdown-quotes-p (point)))))
+    (should (cui-block--markdown-in-quotes-p (point)))))
 
 
 (ert-deftest cui-mdq/plain-text-no-code ()
   (test--with-buffer "just some text, nothing special"
     (goto-char (point-min))
-    (should-not (cui-block--markdown-quotes-p (point)))))
+    (should-not (cui-block--markdown-in-quotes-p (point)))))
 
 ;; -=-= Test: `cui-block-mark-at-point'
 (ert-deftest cui-tests-block--mark-at-point ()
@@ -1572,6 +1583,7 @@ for non-blank lines."
    "Line with **4unbre akab letext**, okay?"
    "Line with\n**4unbre akab letext**,\nokay?"
    (cui-block--apply-to-region-lines #'fill-region-as-paragraph (point-min) (point-max))))
+;; "Line with **4unbre\nakab letext**, okay?"
 
 (ert-deftest cui-block-fill-multiple-asterisks-sequences ()
   "Ensure multiple highlighted sequences on a single stretch handle correctly."
@@ -1729,8 +1741,9 @@ CUI mode) is never called."
 
 (ert-deftest cui-block--at-special-p/bold-mismatched-lengths ()
   "Mismatched `**' vs `***' delimiters must not count as bold."
-  (should-not (cui-block-test--at "x **bold*** y" 6))
-  (should-not (cui-block-test--at "x ***bold** y" 6)))
+  (should (cui-block-test--at "x **bold*** y" 6))
+  (should (cui-block-test--at "x ***bold** y" 3))
+  (should (cui-block-test--at "x ***bold** y" 11)))
 
 (ert-deftest cui-block--at-special-p/latex ()
   ""

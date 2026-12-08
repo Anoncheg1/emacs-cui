@@ -538,7 +538,7 @@ Return nil or cons."
 
 (defun cui-block--region (&optional element)
   "Return whole cui block cons start and end positions.
-Execution in not `org-mode' is supported.
+Executes in non-`org-mode' as well.
 In not `org-mode' return whole buffer min max position.
 Start at header begining of line, end at footer end of line.
 Optional argument ELEMENT is cui block."
@@ -740,22 +740,30 @@ Point and match data are modified as a side effect."
         (and (memq 'bold what)
              (progn
                (goto-char beg)
-               (let ((stack nil) (result nil))
-                 (while (and (not result)
-                             (re-search-forward "\\(\\*\\{2,3\\}\\)" eol t))
-                   (let ((mbeg (match-beginning 0))
-                         (mend (match-end 0))
-                         (len (length (match-string 1))))
-                     (if (and stack (= (caar stack) len))
-                         (let ((op (pop stack)))
-                           (when (and (<= (cdr op) pos) (>= mbeg pos))
-                             (if with-surrounding
-                                 (setq result (cons (cdr op) mend))
-                               ;; Trim the ** or *** delimiters
-                               (setq result (cons (+ (cdr op) len)
-                                                  (- mend len))))))
-                       (push (cons len mbeg) stack))))
-                 result)))
+               (let ((res (or (cui-block--markdown-in-paired-p "***" pos)
+                              (cui-block--markdown-in-paired-p "**" pos))))
+                 (when res
+                   (cons (nth 0 res) (1+ (nth 1 res)))))))
+
+
+             ;; (progn
+             ;;   (goto-char beg)
+             ;;   (let ((stack nil) (result nil))
+             ;;     (while (and (not result)
+             ;;                 (re-search-forward "\\(\\*\\{2,3\\}\\)" eol t))
+             ;;       (let ((mbeg (match-beginning 0))
+             ;;             (mend (match-end 0))
+             ;;             (len (length (match-string 1))))
+             ;;         (if (and stack (= (caar stack) len))
+             ;;             (let ((op (pop stack)))
+             ;;               (when (and (<= (cdr op) pos) (>= mbeg pos))
+             ;;                 (if with-surrounding
+             ;;                     (setq result (cons (cdr op) mend))
+             ;;                   ;; Trim the ** or *** delimiters
+             ;;                   (setq result (cons (+ (cdr op) len)
+             ;;                                      (- mend len))))))
+             ;;           (push (cons len mbeg) stack))))
+             ;;     result)))
 
         (cond ((and (memq 'quote what) (looking-at "^\\s-*> "))
                (if with-surrounding
@@ -774,7 +782,7 @@ Point and match data are modified as a side effect."
 
 (defun cui-block--markdown-block-regions (beg end)
   "Return position of markdown subblocks begining and ending headers.
-Execution in not `org-mode' is supported.
+Executes in non-`org-mode' as well.
 BEG and END is a range in which to search markdown.
 Positions in list are begining of lines with ```.
 Return list of integers or nil.
@@ -842,7 +850,7 @@ Return a list of (START . END) cons cells, or nil when none exist."
 
 (defun cui-block--markdown-block-p (&optional limit-start limit-end regions)
   "Return (cons beg end) if current line is inside markdown block or nil.
-Execution in not `org-mode' is supported.
+Executes in non-`org-mode' as well.
 If POS is not provided current cursor position is used.
 LIMIT-START and LIMIT-END are parameters for
  `cui-block--markdown-block-regions', if not provided cui block
@@ -904,7 +912,8 @@ Move pointer."
         (point)))
 
 
-(defun cui-block--markdown-quotes-at-line-p (pos &optional delimiter beg end)
+;; -=-= Markdown - in-bold-p, in-quotes-p
+(defun cui-block--markdown-in-paired-p (delimiter &optional pos beg end)
   "Return cons of inside-bounds of the markdown quote pair containing POS.
 The car is the position right after the opening DELIMITER; the cdr is
 the position right before the closing DELIMITER.  For an empty pair
@@ -915,37 +924,55 @@ such a pair.
 If BEG END are not provided, look for DELIMITER at the current line only.
 DELIMITER must be a non-empty string (\"`\" or \"```\"), defaults to \"`\".
 
-Point is moved and match data is modified as a side effect."
-  (let ((delimiter (or delimiter "`")))
-    (when (> (length delimiter) 0)
-      (let ((bol (or beg (progn (goto-char pos)
-                                (line-beginning-position))))
-            (eol (or end (progn (goto-char pos)
-                                (line-end-position))))
-            (result nil))
-        (goto-char bol)
-        (while (and (search-forward delimiter eol t) (not result))
-          (let ((start (match-beginning 0))
-                (open-end (match-end 0)))
-            (when (search-forward delimiter eol t)
-              (let ((close-beg (match-beginning 0)))
-                (when (and (>= pos start) (< pos (match-end 0)))
-                  (setq result (cons open-end
-                                     (max open-end  close-beg))))))))
-        result))))
+Match data is modified as a side effect."
+  (let ((pos (or pos (point))))
+    (goto-char (or beg (line-beginning-position)))
+    (let ((eol (or end (line-end-position)))
+          (result nil)
+          (count 0)
+          start
+          open-end
+          stop)
+
+      ;; get all before
+      (while (and (not stop) (search-forward delimiter eol t))
+        (let ((odd-p (= (mod count 2) 1)))
+          (if (and (> (match-beginning 0) pos)
+                   (not odd-p))
+              (setq stop t)
+            ;; else
+            (if (and odd-p
+                     (or (> (match-beginning 0) pos)
+                         (>= (1- (match-end 0)) pos)))
+                (progn
+                    (setq result (list start (1- (match-end 0)) open-end  (match-beginning 0) ))
+                    (setq stop t))
+              ;; else
+              (setq count (1+ count))
+
+              (setq start (match-beginning 0))
+              (setq open-end (match-end 0)) ; character after
+
+              ;; (print (list count start open-end stop))
+              (goto-char open-end)))))
+        (goto-char pos)
+        result)))
+
+(defun cui-block--markdown-in-bold-p (pos)
+  "Check if POS position at `**' or `*' in current buffer."
+  (or (cui-block--markdown-in-paired-p "**" pos)
+      (cui-block--markdown-in-paired-p "*" pos)))
 
 
-(defun cui-block--markdown-quotes-p (pos)
-  "Return t if POS is inside any markdown backquote block at line.
-on the current line.
-Execution in not `org-mode' is supported.
-\(`...` or ```...```\) on current line or at quote itself.
+(defun cui-block--markdown-in-quotes-p (pos)
+  "Return t if POS position in markdown backquote block at current line.
+Executes in non-`org-mode' as well.
+\(```...``` or `...`\) on current line or at quote itself.
 If pos at quite it will be found too.
 
 Move pointer and modify the match data as a side effect."
-  (save-excursion
-    (or (cui-block--markdown-quotes-at-line-p pos "`")
-        (cui-block--markdown-quotes-at-line-p pos "```"))))
+  (or (cui-block--markdown-in-paired-p "```" pos)
+      (cui-block--markdown-in-paired-p "`" pos)))
 
 
 ;; -=-= Markdown - block - fix indentation
@@ -1373,7 +1400,7 @@ and content end at the beginin and the end of flat list."
 
 (defun cui-block--chat-role-regions (&optional element)
   "Simplification for `cui-block--get-chat-messages-positions'.
-Execution in not `org-mode' is supported.
+Executes in non-`org-mode' as well.
 Optional argument ELEMENT should be cui block
 Return line begining positions of first line of content, roles,
  #+end_cui line."
@@ -1427,7 +1454,7 @@ Returns the position of the N-th region boundary in the given DIRECTION,
 
 (defun cui-block-next-message (&optional arg)
   "Navigate between cui block messages based on ARG.
-Execution in not `org-mode' is supported.
+Executes in non-`org-mode' as well.
 ARG may be nil, forward if positive or backward if negative between
  roles in cui block.
 Set cursor at next chat role or end block line or end of buffer."
@@ -1579,19 +1606,23 @@ a `**'/`__' pair and no special construct matched."
       ;; Detect a markdown quote or any special construct (quote,
       ;; chat-prefix, link, latex, bold).  SPAN is a cons (BEG . END)
       ;; or nil.
-      (let* ((span-quotes (let ((q (cui-block--markdown-quotes-p pos)))
-                               (when q (cons (car q) (cdr q)))))
-            (span-special (cui-block--at-special-p pos '(quote chat-prefix link latex bold) include-separators))
-            (a (or span-quotes span-special))
-            (b (and span-quotes span-special))
-            (span (if (and a b)
-                      (let ((da (- (cdr a) (car a)))
-                            (db (- (cdr b) (car b))))
-                        (if include-separators
-                            (if (> da db) a b)
-                          (if (< da db) a b)))
-                    a)))
-
+      (let* ((span-quotes (let ((q (or (cui-block--markdown-in-quotes-p pos)
+                                       (cui-block--markdown-in-bold-p pos))))
+                            (when (and q (/= (nth 2 q) (nth 3 q)))
+                              (if include-separators
+                                  (cons (nth 0 q) (1+ (nth 1 q)))
+                              (cons (nth 2 q) (nth 3 q))))))
+             (span-special (cui-block--at-special-p pos '(quote chat-prefix link latex bold) include-separators))
+             (a (or span-quotes span-special))
+             (b (and span-quotes span-special))
+             (span (if (and a b)
+                       (let ((da (- (cdr a) (car a)))
+                             (db (- (cdr b) (car b))))
+                         (if include-separators
+                             (if (> da db) a b)
+                           (if (< da db) a b)))
+                     a)))
+        ;; (print span)
         (cond
          ;; ---- Caller asked to keep the delimiters --------------------
          ;; Return the raw special span as-is, e.g. `**goto-char**'.
@@ -1760,8 +1791,8 @@ Return (PREV-INDEX INDEX)."
                       (new-size (- end beg)))
             (when (<= new-size cur-size)
               (setq prev-inx (1- inx)))
-            (cui--debug "cui-block-mark-at-point %s %s %s %s"
-                        inx reg new-size cur-size)
+            (cui--debug "cui-block-mark-at-point-by-steps %s %s %s %s %s"
+                        inx step reg new-size cur-size)
             (when (and beg end
                        (> new-size cur-size)
                        (> new-size (1+ cur-size)))
@@ -1900,7 +1931,7 @@ Used in `cui-call-block'"
 
 (defun cui-block-get-header-marker (&optional element)
   "Return marker for current cui block or begining of buffer.
-Execution in not `org-mode' is supported.
+Executes in non-`org-mode' as well.
 Pointer between # an + characters if it is `org-mode', otherwisde get
  marker from begining of current buffer.
 If optional argument ELEMENT is non-nil it is used as cui block."
@@ -2289,7 +2320,7 @@ We search for \\[...\\] multiline \\(...\\) from LIM-BEG to LIM-END."
       (setq send (match-end 0))
 
       (unless (or (cui-block--at-special-p send '(quote link chat-prefix)) ; multiline block with language
-                  (cui-block--markdown-quotes-p send)) ; line
+                  (cui-block--markdown-in-quotes-p send)) ; line
         (org-src-font-lock-fontify-block "latex" sbeg send))
       (goto-char send))
     ;; Inline \\( ... \\) - at one line
@@ -2298,7 +2329,7 @@ We search for \\[...\\] multiline \\(...\\) from LIM-BEG to LIM-END."
       (setq sbeg (match-beginning 0))
       (setq send (match-end 0))
       (unless (or (cui-block--at-special-p send '(quote link chat-prefix))
-                  (cui-block--markdown-quotes-p send)) ; line
+                  (cui-block--markdown-in-quotes-p send)) ; line
         (org-src-font-lock-fontify-block "latex" sbeg send))
       (goto-char send))
     (goto-char lim-end)))
@@ -2379,9 +2410,16 @@ TODO: fontify if there is only end of cui block on page."
 
 ;; -=-= Fill-region, paragraph
 
+;; (defun cui-block-fill-predicate-to-nobreak-lines ()
+;;   nil)
 (defun cui-block-fill-predicate-to-nobreak-lines ()
   "Return non-nil if line filling should not break at current point.
+Used to set `fill-nobreak-predicate' as value.
+
+Executes in non-`org-mode' as well.
+
 Protects quote lines, table rows, and inline `*...*' / `**...**' spans."
+  ;; (print (list "cui here" (point)))
   (save-match-data
     (let ((pos (point)))
       (or
@@ -2394,52 +2432,156 @@ Protects quote lines, table rows, and inline `*...*' / `**...**' spans."
              (looking-at "^[ \t]*\\(?:|\\|\\+[-+]+\\)")))
        ;; quoted
        (save-excursion
-         (cui-block--markdown-quotes-p (point)))
+         (cui-block--markdown-in-quotes-p pos))
        ;; Inline **...** or *...* span containing POS on the current line
-       (save-excursion
-         (let ((bol (line-beginning-position))
-               (eol (line-end-position))
-               (found nil))
-           (dolist (delim '("**" "*") found)
-             (unless found
-               (save-excursion
-                 (goto-char pos)
-                 (let ((qdelim (regexp-quote delim)))
-                   (when (and (re-search-backward qdelim bol t)
-                              (let ((open-start (match-beginning 0)))
-                                (goto-char (match-end 0))
-                                (and (re-search-forward
-                                      (concat qdelim "[.,;:!?]*") eol t)
-                                     (> pos open-start)
-                                     (< pos (point)))))
-                                     (setq found t))))))))))))
+       (let ((res (cui-block--markdown-in-bold-p (point))))
+         (and res (/= (car res) (point)))) ; required for  `fill-nobreak-predicate' for correctly working
+       ))))
 
+;; (defun cui-block--apply-to-region-lines (func start end &rest args)
+;;   "Apply FUNC to each non-empty line in START..END with ARGS.
+;; START and END are buffer positions or markers.  Calls FUNC as
+;; \(FUNC line-start line-end . ARGS) for each line.  Returns a marker
+;; at the adjusted END position."
+;;   ;; - cui-block-fill-region calls cui-block--apply-to-region-lines for region with  #'fill-region-as-paragraph
+;;   ;; - set fill-nobreak-predicate (fill-nobreak-p, fill-move-to-break-point) to  #'cui-block-fill-predicate-to-nobreak-lines
+;;   ;; - for each line calls #'fill-region-as-paragraph
+;;   ;; - calls fill-region-as-paragraph-default
+;;   ;; - fill-move-to-break-point -> fill-nobreak-p
+;;   ;; to test: (cui-block-fill-region (line-beginning-position) (line-end-position))
+;;   (cui--debug "cui-block--apply-to-region-lines %s %s %s %s" func start end args)
+;;   (let ((end-marker (copy-marker end))
+;;         (fill-nobreak-predicate (cons #'cui-block-fill-predicate-to-nobreak-lines
+;;                                       fill-nobreak-predicate)))
+;;     (save-excursion
+;;       (goto-char start)
+;;       (while (< (point) (marker-position end-marker))
+;;         (let ((line-start (line-beginning-position))
+;;               (line-end (line-end-position)))
+;;           (if (< line-start line-end)
+;;               (progn
+;;                 (apply func line-start line-end args)
+;;                 ;; Ensure point advances past the current line even if FUNC
+;;                 ;; leaves point earlier on the same line.
+;;                 (when (<= (point) line-end)
+;;                   (forward-line 1)))
+;;             (forward-line 1)))))
+;;     end-marker))
 
+;; (defun cui-block--apply-to-region-lines (func start end &rest args)
+;;   "Apply FUNC to each non-empty line in START..END with ARGS.
+;; Calls FUNC as (FUNC line-start line-end . ARGS) per line, walking
+;; bottom to top so edits by FUNC do not disturb the lines above.
+;; START and END may be a current buffer positions or markers.
+;; If END at begining of line we skip it. We process line at which START
+;;  located.
+;; Executes in non-`org-mode' as well.
+;; Returns a marker at the adjusted END position."
+;;   (cui--debug "cui-block--apply-to-region-lines %s %s %s %s" func start end args)
+;;   (let ((end-marker (copy-marker end))
+;;         (fill-nobreak-predicate (cons #'cui-block-fill-predicate-to-nobreak-lines
+;;                                       fill-nobreak-predicate))
+;;         (start-pos (if (markerp start) (marker-position start) start)))
+;;     (save-excursion
+;;       (goto-char end-marker)
+;;       (when (> start-pos (save-excursion (goto-char end-marker) (line-beginning-position)))
+;;         (forward-line -1))
+;;       (while (>= (point) start-pos)
+;;         (let ((line-end (line-end-position))
+;;               (line-start (line-beginning-position)))
 
+;;           (when (< line-start line-end)
+;;             (apply func line-start line-end args)
+;;             (goto-char line-start))
+;;           (forward-line -1))))
+;;     end-marker))
+
+;; (defun cui-block--apply-to-region-lines (func start end &rest args)
+;;   "Apply FUNC to each non-empty line in START..END with ARGS.
+;; Calls FUNC as (FUNC line-start line-end . ARGS) per line, walking
+;; bottom to top so edits by FUNC do not disturb the lines above.
+;; START and END may be a current buffer positions or markers.
+;; If END at begining of line we skip it. We process line at which START
+;;  located.
+;; Executes in non-`org-mode' as well.
+;; Returns a marker at the adjusted END position."
+;;   (cui--debug "cui-block--apply-to-region-lines %s %s %s %s" func start end args)
+;;   (let ((end-marker (copy-marker end))
+;;         (fill-nobreak-predicate (cons #'cui-block-fill-predicate-to-nobreak-lines
+;;                                       fill-nobreak-predicate))
+;;         (start-pos (if (markerp start) (marker-position start) start)))
+;;     (save-excursion
+;;       (goto-char end-marker)
+;;       (when (> start-pos (line-beginning-position))
+;;         (forward-line -1))
+;;       ;; Process lines bottom-to-top, but never loop above the line that
+;;       ;; contains START, and never spin when `forward-line -1' is a no-op
+;;       ;; at `point-min'.
+;;       (let ((start-bol (save-excursion
+;;                              (goto-char start-pos)
+;;                              (line-beginning-position))))
+;;         (while (and (/= (point) (point-min))
+;;                     (>= (point) start-bol)
+;;                     (>= (point) fist-line-beg))
+;;           (let ((line-end   (line-end-position))
+;;                 (line-start (line-beginning-position)))
+;;             (when (< line-start line-end)
+;;               (apply func line-start line-end args))
+;;             ;; FUNC may move point; restore it, then step up one line.
+;;             (goto-char line-start)
+;;             (forward-line -1)))))
+;;     end-marker))
+;;
 (defun cui-block--apply-to-region-lines (func start end &rest args)
-  "Apply FUNC to each non-empty line in START..END with ARGS.
-START and END are buffer positions or markers.  Calls FUNC as
-\(FUNC line-start line-end . ARGS) for each line.  Returns a marker
-at the adjusted END position."
+  "..."
   (cui--debug "cui-block--apply-to-region-lines %s %s %s %s" func start end args)
   (let ((end-marker (copy-marker end))
         (fill-nobreak-predicate (cons #'cui-block-fill-predicate-to-nobreak-lines
-                                      fill-nobreak-predicate)))
+                                      fill-nobreak-predicate))
+        (start-pos (if (markerp start) (marker-position start) start)))
     (save-excursion
-      (goto-char start)
-      (while (< (point) (marker-position end-marker))
-        (let ((line-start (line-beginning-position))
-              (line-end (line-end-position)))
-          (if (< line-start line-end)
-              (progn
-                (apply func line-start line-end args)
-                ;; Ensure point advances past the current line even if FUNC
-                ;; leaves point earlier on the same line.
-                (when (<= (point) line-end)
-                  (forward-line 1)))
-            (forward-line 1)))))
+      (goto-char end-marker)
+      (when (> start-pos (line-beginning-position))
+        (forward-line -1))
+      (let ((start-bol (save-excursion (goto-char start-pos)
+                                       (line-beginning-position)))
+            (done nil))
+        (while (and (not done) (>= (point) start-bol))
+          (let ((line-start (line-beginning-position))
+                (line-end   (line-end-position)))
+            (when (< line-start line-end)
+              (apply func line-start line-end args))
+            (goto-char line-start)
+            (if (= (point) start-bol)
+                (setq done t)          ; processed the start line → stop
+              (forward-line -1))))))
     end-marker))
 
+
+;; (defun cui-block-fill-region (beg end &optional justify)
+;;   "Fill region line by line for not streaming.
+;; Ignore markdown blocks, quoted lines and tables.
+;; Used for not streaming one time insertion of response.
+;; BEG END and JUSTIFY have same as in `fill-region-as-paragraph'.
+;; TODO: use `forward-paragraph' instead of `forward-line'.
+;; Return t if text was changed, nil otherwise."
+;;   (cui--debug "cui-block-fill-region N1 %s %s %s" beg end justify)
+;;   (when (/= beg end)
+;;     (let ((modified-flag (buffer-chars-modified-tick))
+;;           (end-marker (copy-marker end))
+;;           (gaps (cui-block--markdown-between-block-regions beg end)))
+;;       (save-excursion
+;;         (dolist (gap gaps)
+;;           (let ((gap-beg (car gap))
+;;                 (gap-end (cdr gap)))
+;;             (when (< gap-beg gap-end)
+;;               (cui-block--apply-to-region-lines
+;;                #'fill-region-as-paragraph
+;;                gap-beg
+;;                (min gap-end (marker-position end-marker))
+;;                justify)))))
+;;       (set-marker end-marker nil)
+;;       (/= (buffer-chars-modified-tick) modified-flag))))
 
 (defun cui-block-fill-region (beg end &optional justify)
   "Fill region line by line for not streaming.
@@ -2453,19 +2595,19 @@ Return t if text was changed, nil otherwise."
     (let ((modified-flag (buffer-chars-modified-tick))
           (end-marker (copy-marker end))
           (gaps (cui-block--markdown-between-block-regions beg end)))
-      (save-excursion
-        (dolist (gap gaps)
-          (let ((gap-beg (car gap))
-                (gap-end (cdr gap)))
-            (when (< gap-beg gap-end)
-              (cui-block--apply-to-region-lines
-               #'fill-region-as-paragraph
-               gap-beg
-               (min gap-end (marker-position end-marker))
-               justify)))))
+      ;; Process gaps bottom to top so fills in a lower gap cannot
+      ;; shift the bounds of a higher one.
+      (dolist (gap (reverse gaps))
+        (let ((gap-beg (car gap))
+              (gap-end (cdr gap)))
+          (when (< gap-beg gap-end)
+            (cui-block--apply-to-region-lines
+             #'fill-region-as-paragraph
+             gap-beg
+             (min gap-end (marker-position end-marker))
+             justify))))
       (set-marker end-marker nil)
       (/= (buffer-chars-modified-tick) modified-flag))))
-
 
 (defun cui-block-fill-insert (&optional pos stream)
   "Fill cui block for not streaming and for streaming.

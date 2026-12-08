@@ -259,7 +259,7 @@ Arguments BEG END described in`cui-before-send-hook' hook."
       (goto-char beg)
       (while (re-search-forward "-" end t)
         (let ((pos (1- (point))))
-          (unless (save-excursion (or (cui-block--markdown-quotes-p pos)
+          (unless (save-excursion (or (cui-block--markdown-in-quotes-p pos)
                                       (cui-block--at-special-p pos '(table quote chat-prefix link latex))
                                       (progn
                                         (goto-char pos)
