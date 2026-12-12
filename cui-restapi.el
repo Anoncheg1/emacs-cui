@@ -108,7 +108,7 @@ machine openai--1 password <your token>"
   :group 'cui)
 
 (defcustom cui-restapi-con-service 'openai
-  "Service to use if not specified."
+  "Service to use if not specified in CUI header."
   :type '(choice (const :tag "OpenAI" openai)
                  (const :tag "Azure-OpenAI" azure-openai)
                  (const :tag "perplexity.ai" perplexity.ai)
@@ -116,7 +116,7 @@ machine openai--1 password <your token>"
                  (const :tag "DeepSeek" deepseek)
                  (const :tag "google" google)
                  (const :tag "Together" together)
-                 (const :tag "Github" github))
+                 (const :tag "z.ai" zai))
   :group 'cui)
 
 (defcustom cui-restapi-con-endpoints
@@ -127,7 +127,7 @@ machine openai--1 password <your token>"
     :anthropic		"https://api.anthropic.com/v1/messages"
     :google		"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
     :together		"https://api.together.xyz/v1/chat/completions"
-    :github		"https://models.github.ai/inference/chat/completions")
+    :zai		"https://api.z.ai/api/paas/v4/chat/completions")
   "Endpoints for services.
 This is a not ordered list of key-value pairs in format of List of
   lists: (SYMBOL VALUE-STRING).  Used for POST HTTP request to service.
@@ -138,7 +138,7 @@ To add service use: (plist-put cui-restapi-con-endpoints :myservice \"http\")."
 
 
 (defcustom cui-restapi-con-model '(:openai "gpt-4o-mini"
-                                   :github "openai/gpt-4.1")
+                                   :zai "GLM-4.7-Flash")
   "The default model to use.
 See https://platform.openai.com/docs/models for other options.
 If mode is not chat but completion, appropriate model should be set."
@@ -152,6 +152,14 @@ This value should be a list, vector or plist with string or keywords and
  should be correctly serialized into the JSON payload key-values."
   :type 'sexp
   :group 'cui)
+
+(defcustom cui-restapi-con-request-method "POST"
+  "HTTP request method that set to `url-request-method'."
+  :type '(choice (string :tag "String value")
+                  (plist :key-type symbol :value-type string :tag "Plist with symbol key and string value"))
+  :group 'cui)
+
+
 
 
 (defcustom cui-restapi-openai-known-chat-models '("gpt-5-chat-latest"
@@ -351,25 +359,37 @@ MODEL is the model name.  ENDPOINT is the API endpoint."
     (unless (member model cui-restapi-openai-known-chat-models)
       (message "Model '%s' is not in the list of available models. Maybe this is because of a typo or maybe we haven't yet added it to the list. To disable this message add (add-to-list 'cui-restapi-openai-known-chat-models \"%s\") to your init file." model model))))
 
-(defun cui-restapi--split-dash-number (str)
-  "Split STR and return list of main string and number after dashes.
-Used to for simple numbering of instances in config."
-  (pcase-let ((`(,a ,b) (string-split str "--")))
-    (and b (string-match-p "\\`[0-9]+\\'" b)
-         (cons a (string-to-number b)))))
+(defun cui-restapi--split-dash-number (service)
+  "Split SERVICE and return list of main string and number after dashes.
+SERVICE may be string or symbol or :keyword.
+Used to for simple numbering of instances in config, especially Tokens."
+  (let* ((service (if (symbolp service)
+                      (string-remove-prefix ":" (symbol-name service))
+                    ;; else
+                    service))
+         (splitted (string-split service "--"))
+         (part2 (cadr splitted)) ; nil or string
+         (part2-num (when part2 (string-to-number part2))))
+    (when (and part2
+               (or (string-empty-p part2) ; ""
+                   (not (string-equal (number-to-string part2-num) part2)) ; "001" or "b"
+                   (not (string-match-p "^[0-9]*$" part2))))
+      (user-error "Incorrect usage of -- dashes in \"%s\". Please provide number after it, eg 0, 1, 9, etc" service))
+    (cons (car splitted)
+          (if part2 part2-num nil))))
 
+;; (cui-restapi--split-dash-number "asd--1") ; "("asd" . 1)
+;; (cui-restapi--split-dash-number "asd--001") ; error
+;; (cui-restapi--split-dash-number "asd--") ; error
+;; (cui-restapi--split-dash-number "asd--b") ; error
+;; (cui-restapi--split-dash-number "asd") ; "("asd")
+;; (cui-restapi--split-dash-number :asd) ; "("asd")
+;; (cui-restapi--split-dash-number :asd--1) ; ("asd" . 1)
+;; (cui-restapi--split-dash-number 'asd--1) ; ("asd" . 1)
+;; (cui-restapi--split-dash-number "") ; ("")
+;; (cui-restapi--split-dash-number nil) ; ("nil")
 
-(defun cui-restapi--openai-service-clear-dashes (service)
-  "Remove --N part from SERVICE if it have such.
-If SERVICE is not a string, just return it."
-  (if (stringp service)
-      (let ((spl (cui-restapi--split-dash-number service)))
-        (if spl (car spl)
-          service))
-    ;; else
-    service))
-
-
+;;
 (defun cui-restapi--ensure-keyword (sym)
   "Return keyword version of SYM suitable for plist keys.
 SYM may be a string, symbol or keywordp."
@@ -387,6 +407,33 @@ SYM may be a string, symbol or keywordp."
 ;; (cui-restapi--ensure-keyword :sym) ; => :sym
 ;; (cui-restapi--ensure-keyword 'sym) ; => :sym
 
+
+;; (defun cui-restapi--service-clear-dashes (service)
+;;   "Remove --N part from SERVICE if it have such.
+;; SERVICE is string or symbol or :keyword may have postfix --N.
+;; If service name is empty signal error.
+;; If SERVICE is not a string, just return it.
+;; Return :keyword."
+;;   (if (stringp service)
+;;       (let ((spl (cui-restapi--split-dash-number service)))
+;;         (if spl (car spl)
+;;           service))
+;;     ;; else
+;;     service))
+
+
+(defun cui-restapi--service-clear-dashes-keyword (service)
+  "Remove `--N' suffix from SERVICE and return it as a `:keyword'.
+Signals a `user-error' if SERVICE is nil or results in an empty name."
+  (unless service
+    (user-error "Service name cannot be nil"))
+  (let ((base (car (cui-restapi--split-dash-number service))))
+    (when (string-empty-p base)
+      (user-error "Service name cannot be empty: %S" service))
+    (cui-restapi--ensure-keyword base)))
+
+
+
 (defun cui-restapi--get-values (plist key)
   "KEY can be a keyword or string.
 Return:
@@ -400,36 +447,55 @@ Return:
            (marker (make-symbol "cui-not-found"))
            (val (cui-async1-plist-get plist search-key marker)))
       (cond ((eq val marker)
-             '())
-          ((and val (listp val))
-           val)
-          (val
-           (list val))
-          (t
-           (list nil))))))
+             (cui--debug "cui-restapi--get-values Value not found for %s" key)
+             nil)
+             ;; (user-error "Value not found for %s" key))
+            ((and val (listp val))
+             val)
+            (val
+             (list val))
+            (t
+             (list nil))))))
 
 ;; in info:
 ;; :sys - (:sys) - (cui-restapi--get-values '(:sys) :sys) -> (nil)
 
+
 (defun cui-restapi--get-values-enhanced (keeper key)
-  "KEY string may have postfix --N.
+  "Get value for KEY from plist KEEPER.
+KEY string or symbol or :keyword may have postfix --N.
 Return nil if key not found, else list with value if found.
-Argument KEEPER is a variable with list of key-values."
-  (if (and (stringp keeper) (string-empty-p keeper))
-      nil
-    ;; else
-    (let* ((spl (if (stringp key) (cui-restapi--split-dash-number key))) ; nil or ("github" . 1)
-           (key-number (if spl (cdr spl)))
-           (key (if spl (car spl) key))
-           ;; find key in plist
-           (values (cui-restapi--get-values keeper key))) ; list or one string or ( nil not exist) or list with nil if exist
-      (if (and spl (listp values) key-number)
-          (if (>= key-number (length values))
-              nil
-            ;; else
-            (list (nth key-number values))) ; list with one value
-        ;; else
-        values))))
+May be used with service--1 for token or for endpoint.
+If KEEPER is just a string we return it in a list for any key.
+If KEEPER is a list we return nil for key that not in KEEPER list.
+Argument KEEPER is a variable with list of key-values or simply a
+ string."
+  (if (stringp keeper)
+      (if (string-empty-p keeper)
+          nil
+        ;; else - string and not empy
+        (list keeper))
+    ;; else - not a string
+    (when (or (not key) (string-empty-p key))
+      (user-error "Service as a key was not provided.?"))
+    ;; split
+    (let* ((spl (cui-restapi--split-dash-number key)) ; nil or ("github" . 1)
+           (keycl (car spl)) ; string
+           (key-number (cdr spl))) ; number
+      (when (or (not keycl) (string-empty-p keycl))
+        (user-error "Service as a key was not provided.?"))
+      ;; find key in plist
+      (let* ((values (cui-restapi--get-values keeper keycl))) ; list or one string or ( nil not exist) or list with nil if exist
+        (if key-number ; have postfix
+            (if (< key-number (length values))
+                (list (nth key-number values))
+              ;; else - key-number is too large or value is single
+              (if (= (length values) 1)
+                  values
+                ;; else
+                (user-error "There are several values for %s and its prefix not much to any.?" key)))
+          ;; else
+          values)))))
 
 
 ;; old, not used
@@ -446,44 +512,55 @@ Argument KEEPER is a variable with list of key-values."
     (car parts)))
 
 (defun cui-restapi--get-token-auth-source (&optional service)
-  "Retrieves the authentication token for the OpenAI SERVICE using auth-source."
+  "Retrieves the authentication token for the OpenAI SERVICE using auth-source.
+SERVICE should be a string."
   (require 'auth-source)
-  (let ((service (or service cui-restapi-con-service)))
-    (or (and (stringp service) (auth-source-pick-first-password :host (cui-restapi--openai-service-clear-dashes service)))
-        (auth-source-pick-first-password :host service)
-        (and (stringp service) (auth-source-pick-first-password :host (concat service "--0" ))))))
+  (let ((service (or service (symbol-name cui-restapi-con-service))))
+    (or (auth-source-pick-first-password :host service)
+        (auth-source-pick-first-password :host (concat ":" service)))))
+        ;; (auth-source-pick-first-password :host (concat service "--0" )))))
 
 ;; (auth-source-pick-first-password :host (concat "openai" "--0" ))
 ;; (auth-source-pick-first-password :host (cui-restapi--openai-service-clear-dashes "openai"))
 
-(defun cui-restapi--get-endpoint (messages &optional service)
+(defun cui-restapi--get-endpoint (&optional service messages)
   "Correct endpoint based on the SERVICE and type of requst.
-If MESSAGES are provided, type of request is chat, otherwise completion."
-  (cui--debug "cui-restapi--get-endpoint %s %s" messages service)
-  (let* ((service (or (if service
-                          (cui-restapi--openai-service-clear-dashes service))
-                      ;; else
-                      cui-restapi-con-service))
-         (endpoint (car (cui-restapi--get-values cui-restapi-con-endpoints service))))
+Optional parameter SERVICE is a string.
+Optional parameter MESSAGES used for openai tune, if type of request is
+ chat, otherwise completion."
+  (cui--debug "cui-restapi--get-endpoint N1 %s %s" messages service)
+  (let* ((service (cui-restapi--service-clear-dashes-keyword (or service cui-restapi-con-service))) ; keyworld
+         (endpoint-raw (cui-restapi--get-values-enhanced cui-restapi-con-endpoints service))
+         (endpoint (car endpoint-raw)))
+    (cui--debug "cui-restapi--get-endpoint N2 %s %s" endpoint-raw endpoint service)
+    (unless endpoint-raw
+      (user-error "Endpoint was not found"))
+
     (cond
-     (endpoint endpoint)
-     ((eq service 'azure-openai)
+     ((eq service :openai)
+      (if messages
+          (car (cui-restapi--get-values-enhanced cui-restapi-con-endpoints :openai))
+        ;; else
+        (car (cui-restapi--get-values-enhanced cui-restapi-con-endpoints :openai-completion))))
+
+     ((eq service :azure-openai)
       (format "%s/openai/deployments/%s%s/completions?api-version=%s"
               cui-restapi-azure-openai-api-base cui-restapi-azure-openai-deployment
               (if messages "/chat" "") cui-restapi-azure-openai-api-version))
-     (messages
-      (car (cui-restapi--get-values cui-restapi-con-endpoints :openai)))
-     (t
-      (car (cui-restapi--get-values cui-restapi-con-endpoints :openai-completion))))))
+
+     ((not (string-empty-p endpoint))
+      endpoint))))
+
+
 
 (defun cui-restapi--get-headers (&optional service)
   "Determine the correct headers based on the SERVICE.
-If SERVICE is nil `cui-restapi-con-service` is used"
-  (let ((serv (if service
-                  (cui-restapi--openai-service-clear-dashes service)
-                ;; else
-                cui-restapi-con-service))
-        (token (cui-restapi--get-token service)))
+If optional argument SERVICE is nil then a value of
+ `cui-restapi-con-service` variable is used.
+Return list of cons and vectors."
+  (let* ((service (or service cui-restapi-con-service))
+         (token (cui-restapi--get-token service))
+         (serv (car (cui-restapi--split-dash-number service)))) ; string without prefix
     `(("Content-Type" . "application/json")
       ;; authentication
       ,@(cond
@@ -500,16 +577,21 @@ If SERVICE is nil `cui-restapi-con-service` is used"
 
 ;; (cui-restapi--get-headers "local")
 
-(defun cui-restapi--get-token (service)
+(defun cui-restapi--get-token (&optional service)
   "Get token or errored.
 Get token from `cui-restapi-con-token' or from auth-source.
+SERVICE should be a symbol or string.
 Return nil if SERVICE exist with nil token or serive is nill, signal
  error if SERVICE not found in tokens."
-  (when service
+  (let* ((service (or service cui-restapi-con-service))
+         (service (if (symbolp service)
+                      (symbol-name service)
+                    ;; else
+                    service))) ; enshure to have string
     ;; - 1) from variable
-    (let* ((token-raw (cui-restapi--get-values-enhanced cui-restapi-con-token service))
+    (let* ((token-raw (cui-restapi--get-values-enhanced cui-restapi-con-token service)) ; nil or '(nil)
            (token (car token-raw)))
-      (cui--debug "cui-restapi--get-token N1 %s %s" service token-raw token)
+      (cui--debug "cui-restapi--get-token N1 %s %s %s" service token-raw token)
 
       ;; - 2) from auth-sources
       (unless token-raw
@@ -604,7 +686,7 @@ once.
             (when (and proc (memq (process-status proc) '(exit closed failed)))
 
               ;; Position at cui block still
-              (funcall cui-restapi-show-error-function (format "Connection failed or port was closed for %s" (cui-restapi--get-endpoint (not (eql req-type 'completion)) service))
+              (funcall cui-restapi-show-error-function (format "Connection failed or port was closed for %s" (cui-restapi--get-endpoint service (not (eql req-type 'completion))))
                        (cui-block-get-header-marker)) ; use current buffer to insert result
               ;; (setq url-buffer nil)
               (cui-timers--interrupt-current-request url-buffer #'cui-restapi--stop-tracking-url-request))))))))
@@ -839,10 +921,10 @@ For not stream url return event and hook `after-change-functions'
  this hook.  For not stream we process data directly in callback.
 Use argument SERVICE to find endpoint, MODEL as parameter to request."
   ;; - HTTP body preparation as a string
-  (let ((endpoint (cui-restapi--get-endpoint messages service))
+  (let ((endpoint (cui-restapi--get-endpoint service messages))
         ;; url.el special variables:
-        (url-request-extra-headers (cui-restapi--get-headers service))
-        (url-request-method "POST")
+        (url-request-method (car (cui-restapi--get-values-enhanced cui-restapi-con-request-method service))) ; POST by default
+        (url-request-extra-headers (cui-restapi--get-headers service)) ;
         (url-request-data
          (encode-coding-string (json-encode
                                 (cui-restapi--payload :prompt prompt
@@ -963,8 +1045,8 @@ For MAX-TOKENS, TEMPERATURE, TOP-P, FREQUENCY-PENALTY, PRESENCE-PENALTY,
 see `cui-restapi-request-prepare'."
   (cui--debug "cui-restapi--url-request-slim 1) %s %s %s" (current-buffer) service cui-restapi-con-token)
   (let ((url-request-extra-headers (cui-restapi--get-headers service))
-        (url-request-method "POST")
-        (endpoint (cui-restapi--get-endpoint messages service))
+        (url-request-method cui-restapi-con-request-method)
+        (endpoint (cui-restapi--get-endpoint service messages))
         (url-request-data
          (encode-coding-string (json-encode
                                 (cui-restapi--payload :prompt prompt

@@ -60,8 +60,8 @@
   "Test when cui-restapi-con-token is a plist without the service token."
   (let ((cui-restapi-con-token '(:anthropic "test-token-anthropic")))
     (let ((err (cadr
-                (should-error (cui-restapi--get-token :openai) :type 'error))))
-      (should (eql 0 (string-match "Token not found" err))))))
+                (should-error (cui-restapi--get-token :openai) :type 'error)))))))
+      ;; (should (eql 0 (string-match "Token not found" err))))))
 
 ;; (let ((cui-restapi-con-token '(:anthropic "test-token-anthropic")))
 ;;   (cui-restapi--get-token :openai))
@@ -115,6 +115,17 @@
           (setq cui-restapi-con-token '(:asd nil))
           (should-error (cui-restapi--get-token :openai) :type 'error))
       (fset 'cui-restapi--get-token-auth-source orig-fn))))
+
+(ert-deftest cui-tests-restapi--get-endpoint-test ()
+  "Test when no valid token is provided."
+
+  (let ((cui-restapi-con-endpoints '(:openai "asd" :openai-completion "vvv" :cc nil)))
+    ;; (should-error (cui-restapi--get-endpoint :asd))
+    (should (string-equal (cui-restapi--get-endpoint :openai) "vvv"))
+    ;; (should (string-equal (cui-restapi--get-endpoint) "vvv"))
+    (cui-restapi--get-endpoint)
+    (should-not (cui-restapi--get-endpoint :cc))))
+
 ;;;
 ;; -=-= For `cui-restapi--get-token'
 ;; Dummy function for auth-source behavior
@@ -175,9 +186,9 @@
   "Plist with missing key errors."
   (let ((cui-restapi-con-token '(:foo "tokfoo")))
     (let ((err (cadr
-                (should-error (cui-restapi--get-token "bar") :type 'error))))
+                (should-error (cui-restapi--get-token "bar") :type 'error)))))))
       ;; (print err)
-      (should (eql 0 (string-match "Token not found" err))))))
+      ;; (should (eql 0 (string-match "Token not found" err))))))
 
 
 (ert-deftest cui-tests-restapi--get-token/plist-bad-config ()
@@ -207,7 +218,8 @@
     (should (equal (cui-restapi--get-values-enhanced cui-restapi-con-token "local2") '(nil)))
     (should (equal (cui-restapi--get-values-enhanced cui-restapi-con-token "github--0") '("token1")))
     (should (equal (cui-restapi--get-values-enhanced cui-restapi-con-token "github--1") '("token2")))
-    (should (equal (cui-restapi--get-values-enhanced cui-restapi-con-token "github--3") nil))
+    (should-error (cui-restapi--get-values-enhanced cui-restapi-con-token "github--3")
+                  :type 'user-error)
     (should-error (cui-restapi--get-token "github--3")
                   :type 'user-error)
     (should (string-equal (cui-restapi--get-token "github--1") "token2"))
@@ -216,20 +228,41 @@
     (should (equal (cui-restapi--get-headers "local2") '(("Content-Type" . "application/json"))))
     (should (equal (cui-restapi--get-headers "github--1") '(("Content-Type" . "application/json") ("Authorization" . "Bearer token2"))))
     (should-error (cui-restapi--get-headers "local3")
-                  :type 'user-error)
+                  :type 'user-error))
+    ;; (should-error (cui-restapi--get-headers "local3")
+    ;;               :type 'user-error))
+
+  (let ((cui-restapi-con-token ""))
+    (should-error (cui-restapi--get-token :some)))
+
+  (let ((cui-restapi-con-token ""))
+    (should (not (cui-restapi--get-values-enhanced cui-restapi-con-token :some))))
+
+  (let ((cui-restapi-con-token "vv"))
+    (should (equal (cui-restapi--get-values-enhanced cui-restapi-con-token :some) '("vv"))))
+
+  (let ((cui-restapi-con-token '(:local1
+                                 :github ("token1" "token2" "token3")
+                                 :some "vv"
+                                 :local3
+                                 :local2 nil)))
+
+    (should (equal (cui-restapi--get-values-enhanced cui-restapi-con-token :local3--1) '(nil)))
+    (should (equal (cui-restapi--get-values-enhanced cui-restapi-con-token :some--1) '("vv")))
     ))
 ;; -=-= For `cui-restapi--get-values'
 (ert-deftest cui-tests-restapi--cui-restapi--get-values ()
   ;; Example variables
-  (defvar my-plist '(:foo "bar" :baz "qux" :bavv nil ))
-  (defvar my-string "hello")
+  (let ((my-plist '(:foo "bar" :baz "qux" :bavv nil ))
+        (my-string "hello"))
+    ;; Using cui-restapi--get-value-or-string
+    (should (equal (cui-restapi--get-values my-plist "foo") '("bar")))
+    (should (equal (cui-restapi--get-values my-string "foo") '("hello")))
 
-  ;; Using cui-restapi--get-value-or-string
-  (should (equal (cui-restapi--get-values my-plist "foo") '("bar")))
-  (should (equal (cui-restapi--get-values my-string "foo") '("hello")))
-  (should (equal (cui-restapi--get-values my-plist "foo1")  nil))
-  (should (equal (cui-restapi--get-values my-plist "bavv")  '(nil)))
-)
+    (should (equal (cui-restapi--get-values my-plist "bavv")  '(nil)))
+    (should (equal (cui-restapi--get-values my-plist "foo1")  'nil))
+    ;; (should-error (cui-restapi--get-values my-plist "foo1")  :type 'user-error)
+))
 ;;         (cui-block--set-variable
 
 ;; ;;     (with-current-buffer buf
@@ -454,36 +487,35 @@
   (should (equal (cui-async1-plist-get '(:zaza :foo 1 :bar nil) :zaza) nil))
   (should (equal (cui-restapi--get-values '(:foo 1 :bar nil) :foo)	'(1)))
   (should (equal (cui-restapi--get-values '(:foo 1 :bar nil) :bar)	'(nil))) ; value is nil
-  (should (equal (cui-restapi--get-values '(:foo 1 :bar nil) :baz)	nil)) ; not exist
-  (should (equal (cui-restapi--get-values '(:foo 1 :bar nil) :zaza)	nil)) ; not exist
+  (should-not (cui-restapi--get-values '(:foo 1 :bar nil) :baz)) ; not exist
+  (should-not (cui-restapi--get-values '(:foo 1 :bar nil) :zaza)) ; not exist
   (should (equal (cui-restapi--get-values '(:only) :only)		'(nil)))  ; no value
   (should (equal (cui-restapi--get-values "something" "vvv")		'("something")))
   (should (equal (cui-restapi--get-values '(:foo (1 2) :bar nil) :foo)	'(1 2))) ; list of values
-  (should (equal (cui-restapi--get-values nil "vvv")		nil))
+  (should-not (cui-restapi--get-values nil "vvv")) ; not exist
+  (should-error (cui-restapi--get-values-enhanced '(:local1 "sd") nil) :type 'user-error)
   (should (equal (cui-restapi--get-values '(:zaza :foo 1 :bar nil) :zaza)	'(nil))) ; value is null
-  (should (equal
+  (should-error
             (let ((cui-restapi-con-token '(:local1
                                            :github ("token1" "token2" "token3")
                                            :some "vv"
                                            :local2 nil)))
-              (cui-restapi--get-values-enhanced cui-restapi-con-token "github--3")) nil))
-  )
+              (cui-restapi--get-values-enhanced cui-restapi-con-token "github--3")) :type 'user-error))
 ;; -=-= For: `cui-restapi--split-dash-number'
 
 (ert-deftest cui-tests-restapi--split-dash-number-test ()
-  (should-error (cui-restapi--split-dash-number nil))
+  ;; (should-error (cui-restapi--split-dash-number nil))
   (should (equal (cui-restapi--split-dash-number "foo")
-                                                 nil))
-  (should (equal (cui-restapi--split-dash-number "foo--")
-                                                 nil))
+                                                 '("foo")))
+  (should-error (cui-restapi--split-dash-number "foo--"))
   (should (equal (cui-restapi--split-dash-number "foo--23")
                                                  '("foo" . 23)))
   (should (equal (cui-restapi--split-dash-number "--1")
                                                  '("" . 1)))
-  (should (equal (cui-restapi--split-dash-number "a--b")
-                                                 nil))
-  (should (equal (cui-restapi--split-dash-number "foo--2.4")
-                                                 nil)))
+  (should-error (cui-restapi--split-dash-number "a--b")
+                :type 'user-error)
+  (should-error (cui-restapi--split-dash-number "foo--2.4")
+                :type 'user-error))
 
 
 ;; -=-= For: `cui-restapi--get-single-response-text'

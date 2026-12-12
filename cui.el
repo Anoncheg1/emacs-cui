@@ -318,7 +318,7 @@ Return list values from cui block header or ORG properties set by looking
                              (org-babel-noweb-p (list (cons :noweb (org-entry-get-with-inheritance "cui-noweb"))) :eval)))
 
           (sys-prompt (cui-block--get-val info		:sys "SYS" cui-restapi-default-chat-system-prompt 'string))
-          (model (cui-block--get-val info		:model "MODEL" (car (cui-restapi--get-values cui-restapi-con-model service)) 'string))
+          (model (cui-block--get-val info		:model "MODEL" (car (cui-restapi--get-values-enhanced cui-restapi-con-model service)) 'string))
           (max-tokens (cui-block--get-val info		:max-tokens "MAX-TOKENS" cui-restapi-default-max-tokens 'number))
           (top-p (cui-block--get-val info		:top-p "TOP-P" nil 'number))
           (temperature (cui-block--get-val info	:temperature "TEMPERATURE" nil 'number))
@@ -387,7 +387,8 @@ Return list of strings to print."
                         nil ; disable-tags
                         req-type sys-prompt-max-tokens-string)))) ; for else see :prompt
       (list
-       (cui-restapi--get-endpoint messages service)
+       (car (cui-restapi--get-values-enhanced cui-restapi-con-request-method service))
+       (cui-restapi--get-endpoint service messages)
        (cui-restapi--get-headers service)
        (cui-restapi--payload :prompt (when (eql req-type 'completion) (cui-block-get-content element t)) ; legacy
                              :messages messages

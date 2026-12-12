@@ -60,8 +60,11 @@ cui.el
  ├─ cui-block-msgs.el (→ cui-block.el)
  ├─ cui-block-tags.el (→ cui-block.el, cui-block-msgs.el, (optional) org-links.el)
  ├─ cui-restapi.el (→ cui-block.el, cui-block-msgs.el, cui-async1.el, cui-timers.el)
+ ├─ cui-async1.el
  └─ cui-prompt.el (→ cui-block.el, cui-block-msgs.el, cui-block-tags.el, cui-restapi.el, cui-async1.el, cui-timers.el)
 #+end_src
+
+Note: ~cui-async1-plist-get~ from *cui-async1.el* used in *cui-restapi.el*.
 * Supported services *
 - remote: any server that provides an OpenAI-compliant endpoint to LLM model or agent.
 - local inference engines like llama.cpp, vLLM, huggingface, etc.
