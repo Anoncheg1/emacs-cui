@@ -289,9 +289,9 @@ We customize all aspects of HTTP request to site.
                           (cons "context_id" "")
                           (cons "intent" "")
                           (cons "conv_type" "qa")))))
-        (encode-coding-string
+        (cons (encode-coding-string
          (json-encode `((args . ,inner-args)))
-         'utf-8))
+         'utf-8) nil))
     ;; else
     (apply orig-fun args))))
 
