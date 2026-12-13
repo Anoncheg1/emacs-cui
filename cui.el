@@ -4,7 +4,7 @@
 ;; Author: <github.com/Anoncheg1,codeberg.org/Anoncheg>
 ;; Keywords: org, comm, url, link
 ;; URL: https://codeberg.org/Anoncheg/emacs-cui
-;; Version: 1.0
+;; Version: 1.1
 ;; Created: 27 dec 2025
 ;; Package-Requires: ((emacs "29.1"))
 ;; Optional dependency: ((org-links "0.2"))
@@ -325,8 +325,8 @@ Return list values from cui block header or ORG properties set by looking
           (frequency-penalty (cui-block--get-val info	:frequency-penalty "FREQUENCY-PENALTY" nil 'number))
           (presence-penalty (cui-block--get-val info	:presence-penalty "PRESENCE-PENALTY" nil 'number))
           (stream (cui-block--get-val info		:stream "STREAM" t 'bool)))
-      (when (and info (not (assoc :model info)))
-        (user-error "Model not specified nor in cui block nor in cui-restapi-con-model.  Please add :model key without value to header to disable.?"))
+      ;; (when (and info (not (assoc :model info)))
+      ;;   (user-error "Model not specified nor in cui block nor in cui-restapi-con-model.  Please add :model key without value to header to disable"))
       (list element noweb-control sys-prompt model max-tokens top-p temperature frequency-penalty presence-penalty service stream ; model params
             info))))
 
@@ -364,7 +364,7 @@ Return string or vector."
 
 ;; -=-= interactive fn: key M-x: cui-expand-block
 (defun cui-expand-block-deep ()
-  "Output almost RAW information about request with headers and messages.
+  "Output information about HTTP request with headers and messages in JSON.
 Return list of strings to print."
   ;; `cui-parse-org-header'
   (seq-let (element noweb-control sys-prompt model max-tokens top-p temperature frequency-penalty presence-penalty service stream info) (cui-parse-org-header)
@@ -390,7 +390,7 @@ Return list of strings to print."
        (car (cui-restapi--get-values-enhanced cui-restapi-con-request-method service))
        (cui-restapi--get-endpoint service messages)
        (cui-restapi--get-headers service)
-       (cui-restapi--payload :prompt (when (eql req-type 'completion) (cui-block-get-content element t)) ; legacy
+       (cdr (cui-restapi--payload :prompt (when (eql req-type 'completion) (cui-block-get-content element t)) ; legacy
                              :messages messages
 			     :model model
 			     :max-tokens max-tokens
@@ -399,7 +399,7 @@ Return list of strings to print."
 			     :frequency-penalty frequency-penalty
 			     :presence-penalty presence-penalty
 			     :service service
-			     :stream stream)))))
+			     :stream stream))))))
 
 (defun cui-expand-block (arg)
   "Show a temp buffer with what the cui block expands to.

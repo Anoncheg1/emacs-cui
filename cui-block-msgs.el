@@ -310,6 +310,12 @@ Return string."
      "\n\n")))
 
 ;; (cui-block-msgs--stringify-chat-messages '[(:role assistant :content "Be helpful; then answer.") (:role user :content "Be hnswer.")] "as")
+(cui-block-msgs--stringify-chat-messages '[(:role user :content "Be a genius.
+1. Rephrase the task with intent in one line.
+2. Plan in one line: step-by-step or exlore-validate.
+3. Do plan.
+4. Final answer + a short list of unresolved problems.
+Task: .")])
 
 ;; -=-= split, find, modify messages
 

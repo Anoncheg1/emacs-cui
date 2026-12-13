@@ -160,6 +160,17 @@ This value should be a list, vector or plist with string or keywords and
   :group 'cui)
 
 
+(defcustom cui-restapi-con-request-user-agent url-user-agent
+  "HTTP request header User-Agent, see `url-user-agent'.
+`url-retrive' add `url-user-agent' if in `cui-restapi-con-request-extra'
+ we add User-Agent header we come with two User-Agent header lines in
+ HTTP request. In such case this variables should set to nil to prevent
+ it."
+  :type '(choice (string :tag "String value")
+                  (plist :key-type symbol :value-type string :tag "Plist with symbol key and string value"))
+  :group 'cui)
+
+
 
 
 (defcustom cui-restapi-openai-known-chat-models '("gpt-5-chat-latest"
@@ -440,7 +451,7 @@ Return:
 - list with its value (even if nil) - If KEY exists in PLIST.
 - (list nil) - If KEY exists with nil or without value.
 - nil - If KEY does NOT exist."
-  (if (stringp plist)
+  (if (and plist (or (stringp plist) (symbolp plist)))
       (list plist)
     ;; else
     (let* ((search-key (cui-restapi--ensure-keyword key))
@@ -473,7 +484,7 @@ Argument KEEPER is a variable with list of key-values or simply a
   (if (stringp keeper)
       (if (string-empty-p keeper)
           nil
-        ;; else - string and not empy
+        ;; else - string and not empty
         (list keeper))
     ;; else - not a string
     (when (or (not key) (string-empty-p key))
@@ -923,11 +934,14 @@ Use argument SERVICE to find endpoint, MODEL as parameter to request."
   ;; - HTTP body preparation as a string
   (let ((endpoint (cui-restapi--get-endpoint service messages))
         ;; url.el special variables:
-        (url-request-method (car (cui-restapi--get-values-enhanced cui-restapi-con-request-method service))) ; POST by default
-        (url-request-extra-headers (cui-restapi--get-headers service)) ;
-        (url-request-data
-         (encode-coding-string (json-encode
-                                (cui-restapi--payload :prompt prompt
+        (url-request-method (or (car (cui-restapi--get-values-enhanced cui-restapi-con-request-method service)) "POST")) ; POST by default
+        (url-request-extra-headers (cui-restapi--get-headers service))
+        (url-user-agent (let ((agent (cui-restapi--get-values-enhanced cui-restapi-con-request-user-agent service)))
+                          (if agent
+                              (car agent)
+                            ;; else
+                            url-user-agent)))
+        (url-request-data (car (cui-restapi--payload :prompt prompt
 					              :messages messages
 					              :model model
 					              :max-tokens max-tokens
@@ -936,8 +950,7 @@ Use argument SERVICE to find endpoint, MODEL as parameter to request."
 					              :frequency-penalty frequency-penalty
 					              :presence-penalty presence-penalty
 					              :service service
-					              :stream stream))
-                               'utf-8)))
+					              :stream stream))))
     ;; - regex check
     (if model
         (cui-restapi--check-model model endpoint)) ; not empty and if "api.openai.com" or "openai.azure.com"
@@ -960,7 +973,7 @@ Use argument SERVICE to find endpoint, MODEL as parameter to request."
                   ;; "Called within url-request-buffer after `after-change-functions'"
                   ;; debug
                   (when (bound-and-true-p cui-debug-buffer)
-                    (let (cui-restapi--url-buffer-last-position-marker)
+                    (let (cui-restapi--url-buffer-last-position-marker) ; set to nil to read whole buddeer
                       (cui--debug "cui-restapi--url-request in event N21 urllib response:"
                                   (cui-restapi--debug-urllib (current-buffer)))))
                   ;; error handling and not-stream insert
@@ -1044,12 +1057,17 @@ One of argument PROMPT and MESSAGES used as main payload.
 For MAX-TOKENS, TEMPERATURE, TOP-P, FREQUENCY-PENALTY, PRESENCE-PENALTY,
 see `cui-restapi-request-prepare'."
   (cui--debug "cui-restapi--url-request-slim 1) %s %s %s" (current-buffer) service cui-restapi-con-token)
-  (let ((url-request-extra-headers (cui-restapi--get-headers service))
-        (url-request-method cui-restapi-con-request-method)
-        (endpoint (cui-restapi--get-endpoint service messages))
-        (url-request-data
-         (encode-coding-string (json-encode
-                                (cui-restapi--payload :prompt prompt
+  ;; - HTTP body preparation as a string
+  (let ((endpoint (cui-restapi--get-endpoint service messages))
+        ;; url.el special variables:
+        (url-request-method (or (car (cui-restapi--get-values-enhanced cui-restapi-con-request-method service)) "POST")) ; POST by default
+        (url-request-extra-headers (cui-restapi--get-headers service))
+        (url-user-agent (let ((agent (cui-restapi--get-values-enhanced cui-restapi-con-request-user-agent service)))
+                          (if agent
+                              (car agent)
+                            ;; else
+                            url-user-agent)))
+        (url-request-data (car (cui-restapi--payload :prompt prompt
 					              :messages messages
 					              :model model
 					              :max-tokens max-tokens
@@ -1058,8 +1076,7 @@ see `cui-restapi-request-prepare'."
 					              :frequency-penalty frequency-penalty
 					              :presence-penalty presence-penalty
 					              :service service
-					              :stream nil))
-                               'utf-8)))
+					              :stream nil)))) ; only difference from `cui-restapi--url-request'
     (cui--debug "cui-restapi--url-request-slim 2) prompt: %s" prompt)
     (cui--debug "cui-restapi--url-request-slim 3) messages: %s" messages)
     (cui--debug "cui-restapi--url-request-slim 4) endpoint: %s %s" endpoint (type-of endpoint))
@@ -1373,7 +1390,8 @@ TOP-P is the top-p value.
 FREQUENCY-PENALTY is the frequency penalty.
 PRESENCE-PENALTY is the presence penalty.
 STREAM is a boolean indicating whether to stream the response.
-Return list of cons with messages as vector and with stream bool."
+Return two thinks as cons: encoded to JSON and source list of cons with
+ LLM parameters like messages and stream boolean."
   (cui--debug "cui-restapi--payload messages:" (pp-to-string messages))
   (cui--debug "cui-restapi--payload service:" service)
 
@@ -1440,7 +1458,9 @@ Return list of cons with messages as vector and with stream bool."
       (when extra-system-prompt
         (setq data (append data `((system . ,extra-system-prompt)))))
       (cui--debug "cui-restapi--payload data N2: %s" (pp-to-string data))
-      data)))
+      (cons (encode-coding-string (json-encode
+                                   data)
+                                   'utf-8) data))))
 
 ;; (when (not (equal (type-of (car '((:tools (("type" . "web_search") ("web_search" ("enable" . t) ("search_result" . t))))))) 'cons))
 ;; (cui-restapi--payload :messages '[(:role user :content "Be a")]) => ((messages . [(:role user :content "Be a")]) (stream . :json-false))
@@ -1502,6 +1522,7 @@ Return nil if error."
 
 (defun cui-restapi--url-request-on-change-function (_beg _end _len)
   "First function that read url-request buffer and extracts JSON stream responses.
+Used for streamed decoding.
 Arguments _BEG _END _LEN are not used.  They are:
 the positions of the beginning and end of the range of changed text,
 and the length in chars of the pre-change text replaced by that range.

@@ -38,9 +38,13 @@
   "CUI package customization."
   :group 'cui)
 
-(defcustom cui-debug-buffer nil
-  "If non-nil, enable debuging to a new buffer with such name.
-Set to something like *debug-cui*.  to enable debugging."
+(defcustom cui-debug-flag nil
+  "If non-nil, enable debugging."
+  :type 'boolean
+  :group 'cui-debug)
+
+(defcustom cui-debug-buffer "*CUI-DEBUG*"
+  "Name of buffer that will be used for output of debugging messages."
   :type '(choice (const :tag "No debugging" nil)
                  (string :tag "Name of buffer"))
   :group 'cui-debug)
@@ -111,7 +115,7 @@ Formats by removing all '%s' from FMT and appending ' %s' for each ARGS."
   "If firt argument of ARGS is a stringwith %s than behave like format.
 Otherwise format every to string and concatenate.
 Return last argument, but should not be used for return value."
-  (when (and (or cui-debug-buffer
+  (when (and (or cui-debug-flag
                  (bound-and-true-p ert-enabled))
              args)
 
@@ -217,13 +221,13 @@ Argument JSON-STRING string with json."
 (defun cui-debug-toggle ()
   "Enable/disable debug."
   (interactive)
-  (if cui-debug-buffer
+  (if cui-debug-flag
       (progn
-        (setq cui-debug-buffer nil)
+        (setq cui-debug-flag nil)
         (message "Disable cui debugging"))
     ;; else
-    (setq cui-debug-buffer   "*debug-cui*")
-    (message "Enable cui debugging")))
+    (setq cui-debug-flag t)
+    (message "Enable cui debugging to %s buffer" cui-debug-buffer)))
 
 
 (provide 'cui-debug)
