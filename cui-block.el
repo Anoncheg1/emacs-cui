@@ -1251,7 +1251,7 @@ Used for `cui-block--insert-stream-response'.")
   "During chat response streaming, this holds the role of the \"current speaker\".
 Used for `cui-block--insert-stream-response'.")
 
-(defun cui-block--insert-stream-response (end-marker &optional responses insert-me)
+(defun cui-block--insert-stream-response (end-marker &optional responses error-function insert-me)
   "Insert result to cui block for chat mode.
 When first chunk received we stop waiting timer for request.
 END-MARKER'is where to put result,
@@ -1259,6 +1259,8 @@ RESPONSES is a list of cui-block--response, processed by
 `cui-restapi--normalize-response', consist of type symbol and payload
 string.
 Used as callback for `cui-restapi--url-request', called in url buffer.
+
+Optional argument ERROR-FUNCTION should accept string as parameter.
 
 Called within url-buffer.
 Use buffer-local variables:
@@ -1284,67 +1286,70 @@ Argument INSERT-ME insert [ME]: at stop type of message."
             (save-excursion
               ;; - LOOP Per message
               (dolist (response responses)
-                (let ((type (cui-block--response-type response)) ; symbol
-                      (payload (cui-block--response-payload response))
-                      previous-role-prefix) ; string
-                  (cui--debug "cui-block--insert-stream-response N1_1 %s %s %s" type end-marker cui-block--current-insert-position-marker)
-                  ;; - Type of message: error
-                  (when (eq type 'error)
-                    (error (cui-block--response-payload response))) ; not used
+                (unless stop-flag
+                  (let ((type (cui-block--response-type response)) ; symbol
+                        (payload (cui-block--response-payload response))
+                        previous-role-prefix) ; string
+                    (cui--debug "cui-block--insert-stream-response N1_1 %s %s %s" type end-marker cui-block--current-insert-position-marker)
 
-                  (goto-char pos)
-                  ;; - Remove lines above and provide space below, should be covered with tests.
-                  (when (looking-at cui-block--cui-block-end-re) ; "#\\+end"
-                    (goto-char (1- pos)) ; to use insert before end-marker to preserve it at the end of block
-                    (while (bolp)
-                      (delete-char -1))
-                    (setq pos (point)))
+                    (goto-char pos)
+                    ;; - Remove lines above and provide space below, should be covered with tests.
+                    (when (looking-at cui-block--cui-block-end-re) ; "#\\+end"
+                      (goto-char (1- pos)) ; to use insert before end-marker to preserve it at the end of block
+                      (while (bolp)
+                        (delete-char -1))
+                      (setq pos (point)))
 
-                  ;; - Type of message
-                  (pcase type
-                    ('role (when (not (string= payload c-chat-role)) ; payload = role
-                             (goto-char pos)
+                    ;; - Type of message
+                    (pcase type
+                      ('role (when (not (string= payload c-chat-role)) ; payload = role
+                               (goto-char pos)
 
-                             (setq c-chat-role payload)
-                             (let* ((role-cui (or (cdr (assoc-string payload cui-block-roles-restapi))
-                                                  cui-block-roles-restapi-unknown)) ; string to symbol
-                                    (role-prefix (car (rassoc role-cui cui-block-roles-prefixes))))
-                               ;; run hook
-                               (when (and previous-role-prefix
-                                          (not (string-equal previous-role-prefix role-prefix)))
+                               (setq c-chat-role payload)
+                               (let* ((role-cui (or (cdr (assoc-string payload cui-block-roles-restapi))
+                                                    cui-block-roles-restapi-unknown)) ; string to symbol
+                                      (role-prefix (car (rassoc role-cui cui-block-roles-prefixes))))
+                                 ;; run hook
+                                 (when (and previous-role-prefix
+                                            (not (string-equal previous-role-prefix role-prefix)))
                                    (run-hook-with-args 'cui-block-after-chat-insertion-hook 'end nil pos t))
-                               (setq previous-role-prefix role-prefix)
-                               ;; insert text
-                               (insert "\n[" role-prefix "]: " (when (eql role-cui 'assistant) "\n")) ; "\n[ME:] " or "\n[AI:] \n"
-                               ;; run hook
-                               (run-hook-with-args 'cui-block-after-chat-insertion-hook 'role payload pos t)
+                                 (setq previous-role-prefix role-prefix)
+                                 ;; insert text
+                                 (insert "\n[" role-prefix "]:\n")
+                                 ;; run hook
+                                 (run-hook-with-args 'cui-block-after-chat-insertion-hook 'role payload pos t)
 
-                               (setq pos (point)))))
-                    ('text (progn ; payload = text
-                             (goto-char pos)
-                             (insert payload)
-                             ;; - "auto-fill" if not in code block
-                             (when cui-block-fill-function
-                               (funcall cui-block-fill-function pos t))
+                                 (setq pos (point)))))
+                      ('text (progn ; payload = text
+                               (goto-char pos)
+                               (insert payload)
+                               ;; - "auto-fill" if not in code block
+                               (when cui-block-fill-function
+                                 (funcall cui-block-fill-function pos t))
 
-                             (run-hook-with-args 'cui-block-after-chat-insertion-hook 'text payload pos t)
+                               (run-hook-with-args 'cui-block-after-chat-insertion-hook 'text payload pos t)
 
-                             (setq pos (point))))
+                               (setq pos (point))))
+                      ('error (progn
+                                (setq stop-flag t)
+                                (if error-function
+                                    (funcall error-function payload (cui-block-get-header-marker))
+                                  (error (cui-block--response-payload response)))))
 
-                    ('stop (progn ; payload = stop_reason
-                             (cui--debug "cui-block--insert-stream-response N2 stop_reason: %s" payload)
-                             (goto-char pos)
-                             (undo-boundary)
-                             (run-hook-with-args 'cui-block-after-chat-insertion-hook 'end nil pos t)
-                             (let ((text (concat "\n\n[" (car (rassoc 'user cui-block-roles-prefixes)) "]: "))) ; "ME"
-                               (if insert-me
-                                   (insert text)
-                                 ;; else
-                                 (setq text ""))
-                               (setq pos (point)))
+                      ('stop (progn ; payload = stop_reason
+                               (cui--debug "cui-block--insert-stream-response N2 stop_reason: %s" payload)
+                               (goto-char pos)
+                               (undo-boundary)
+                               (run-hook-with-args 'cui-block-after-chat-insertion-hook 'end nil pos t)
+                               (let ((text (concat "\n\n[" (car (rassoc 'user cui-block-roles-prefixes)) "]: "))) ; "ME"
+                                 (if insert-me
+                                     (insert text)
+                                   ;; else
+                                   (setq text ""))
+                                 (setq pos (point)))
 
-                             (org-element-cache-reset)
-                             (setq stop-flag t)))))))
+                               (org-element-cache-reset)
+                               (setq stop-flag t))))))))
             ;; - without save-excursion - stop: go to the end.
             (when (and cui-block-jump-to-end-of-block
                        stop-flag)

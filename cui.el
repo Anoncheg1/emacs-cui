@@ -167,7 +167,7 @@
 ;; - Implement  Agent Client Protocol (ACP) and Websocket
 ;; - expanding @tags should be optional, use normal links for multimodal image/audio
 ;; [[file:~/sources/emacs-cui/cui-restapi.el::1183::(defun cui-restapi--replace-multimodal (string)]]
-
+;; - add extra to cui-block
 ;;; Code:
 
 ;; Touch: Pain, water and warm.

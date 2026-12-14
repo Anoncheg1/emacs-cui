@@ -66,7 +66,7 @@
 
 ;;; TODO:
 ;; - BUG: shut network process when timer expire - kill buffer, remove callback.
-;; - escape #+end_cui after insert of text in block
+;; - escape #+end_cui after insert of text in block, done?
 ;; - add support for several backends, curl, request.el
 
 ;; -=-= includes
@@ -164,7 +164,7 @@ This value should be a list, vector or plist with string or keywords and
   "HTTP request header User-Agent, see `url-user-agent'.
 `url-retrive' add `url-user-agent' if in `cui-restapi-con-request-extra'
  we add User-Agent header we come with two User-Agent header lines in
- HTTP request. In such case this variables should set to nil to prevent
+ HTTP request.  In such case this variables should set to nil to prevent
  it."
   :type '(choice (string :tag "String value")
                   (plist :key-type symbol :value-type string :tag "Plist with symbol key and string value"))
@@ -666,6 +666,7 @@ once.
                      (if stream
                          (lambda (result) (cui-block--insert-stream-response end-marker
                                                                              (cui-restapi--normalize-response result) ; [DONE] is ignored. we use "finish_reason":"stop" instead.
+                                                                             cui-restapi-show-error-function
                                                                              t))
                        ;; else - not stream
                        (lambda (result) (cui-block--insert-single-response end-marker
@@ -833,6 +834,34 @@ Return list or responses, with every response as `cui-block--response'."
             (list (make-cui-block--response :type 'stop :payload stop-reason))))
          ((string= response-type "message_stop") nil)
 
+         ;; ai.so.com
+         ((and (or (string= response-type "message")
+                   (string= response-type "think"))
+               (let* ((message (plist-get response 'message))
+                      (content (plist-get message 'content)))
+                 (cui--debug "cui-restapi--normalize-response N1")
+                 (when content
+                   (let ((text (decode-coding-string (encode-coding-string content 'utf-8 't) 'utf-8)))
+                     (cui--debug "cui-restapi--normalize-response N2 %s" text)
+                     (when (not (string-empty-p text))
+                       (list (make-cui-block--response :type 'role :payload (if (string= response-type "message")
+                                                                                "assistant"
+                                                                              ;; else
+                                                                              "assistant_reason"))
+                             (make-cui-block--response :type 'text :payload text))))))))
+         ((and (string= response-type "finish")
+               (plist-get response 'message))
+          (let* ((message (plist-get response 'message))
+                 (error-message (plist-get message 'error))
+                 (error-code (plist-get message 'code)))
+            (cui--debug "cui-restapi--normalize-response N3 %s" error-code)
+            (if (and error-message error-code)
+                (list
+                 (make-cui-block--response :type 'error :payload
+                                           (format "Code: %s Error: %s" error-code (decode-coding-string error-message 'utf-8)))
+                 (make-cui-block--response :type 'stop :payload "finish"))
+              ;; else
+              (list (make-cui-block--response :type 'stop :payload "finish")))))
 
          ;; try perplexity.ai
          ((and (plist-get response 'model) (string-prefix-p "llama-" (plist-get response 'model)))
@@ -942,22 +971,23 @@ Use argument SERVICE to find endpoint, MODEL as parameter to request."
                             ;; else
                             url-user-agent)))
         (url-request-data (car (cui-restapi--payload :prompt prompt
-					              :messages messages
-					              :model model
-					              :max-tokens max-tokens
-					              :temperature temperature
-					              :top-p top-p
-					              :frequency-penalty frequency-penalty
-					              :presence-penalty presence-penalty
-					              :service service
-					              :stream stream))))
+					             :messages messages
+					             :model model
+					             :max-tokens max-tokens
+					             :temperature temperature
+					             :top-p top-p
+					             :frequency-penalty frequency-penalty
+					             :presence-penalty presence-penalty
+					             :service service
+					             :stream stream))))
     ;; - regex check
     (if model
         (cui-restapi--check-model model endpoint)) ; not empty and if "api.openai.com" or "openai.azure.com"
-    (cui--debug "cui-restapi--url-request service and (type-of service): %s %s" service (type-of service))
+    (cui--debug "cui-restapi--url-request service and (type-of service) and stream: %s %s" service (type-of service) stream)
     (cui--debug "cui-restapi--url-request endpoint and (type-of endpoint): %s %s" endpoint (type-of endpoint))
     (cui--debug "cui-restapi--url-request headers: %s" url-request-extra-headers)
     (cui--debug "cui-restapi--url-request request-data:" (cui-debug--prettify-json-string url-request-data))
+
 
 
     (cui--debug "cui-restapi--url-request before, that return a \"urllib buffer\".")
@@ -987,7 +1017,7 @@ Use argument SERVICE to find endpoint, MODEL as parameter to request."
                                 (goto-char url-http-end-of-headers)
                                 ;; insert [ME]
                                 (funcall cui-restapi--current-url-request-callback
-                                         (cui-restapi--json-safe-decoding (buffer-substring-no-properties (point) (point-max))))
+                                         (cui-restapi--json-safe-decoding (point) (point-max)))
                                 ;; (funcall cui-restapi--current-url-request-callback nil)
                                 ))
                           ;; else
@@ -1068,15 +1098,15 @@ see `cui-restapi-request-prepare'."
                             ;; else
                             url-user-agent)))
         (url-request-data (car (cui-restapi--payload :prompt prompt
-					              :messages messages
-					              :model model
-					              :max-tokens max-tokens
-					              :temperature temperature
-					              :top-p top-p
-					              :frequency-penalty frequency-penalty
-					              :presence-penalty presence-penalty
-					              :service service
-					              :stream nil)))) ; only difference from `cui-restapi--url-request'
+					             :messages messages
+					             :model model
+					             :max-tokens max-tokens
+					             :temperature temperature
+					             :top-p top-p
+					             :frequency-penalty frequency-penalty
+					             :presence-penalty presence-penalty
+					             :service service
+					             :stream nil)))) ; only difference from `cui-restapi--url-request'
     (cui--debug "cui-restapi--url-request-slim 2) prompt: %s" prompt)
     (cui--debug "cui-restapi--url-request-slim 3) messages: %s" messages)
     (cui--debug "cui-restapi--url-request-slim 4) endpoint: %s %s" endpoint (type-of endpoint))
@@ -1100,7 +1130,7 @@ see `cui-restapi-request-prepare'."
            (goto-char url-http-end-of-headers)
            (cui--debug "cui-restapi--url-request-slim 7) " url-http-end-of-headers)
 
-           (let ((data (cui-restapi--json-safe-decoding (buffer-substring-no-properties (point) (point-max)))))
+           (let ((data (cui-restapi--json-safe-decoding (point) (point-max))))
              (when data
                (funcall callback (cui-restapi--get-single-response-text data))))))))))
 
@@ -1400,7 +1430,7 @@ Return two thinks as cons: encoded to JSON and source list of cons with
         (messages (when messages (vconcat messages))) ; enshure messages is vector
         (extra (or extra
                    (cui-restapi--get-values-enhanced cui-restapi-con-request-extra
-                                                          (or service cui-restapi-con-service)))))
+                                                     (or service cui-restapi-con-service)))))
     (cui--debug "cui-restapi--payload N1 extra:" extra)
     ;; fix extra to list of list
     (when (not (equal (type-of extra) 'cons))
@@ -1503,21 +1533,30 @@ Argument STR unicode multi-byte string."
             (string-to-list
              (replace-regexp-in-string "\r.*?\r" "" str)))))) ; removes content between pairs of CRs, which may be too aggressive.
 
-(defun cui-restapi--json-safe-decoding (string)
-  "Decode JSON STRING to plist.
-This is slow version compared to `json-read', because
-`json-read-from-string' create temp buffer.
-Used for stream and not stream.
-Return nil if error."
-  (cui--debug "cui-restapi--json-safe-decoding")
-  (condition-case _err
-      (let ((json-object-type 'plist)
-            (json-key-type 'symbol)
-            (json-array-type 'vector)
-            (clean-text (cui-restapi--clean-unicode-text string)))
 
-        (json-read-from-string clean-text))
-    (error nil)))
+(defun cui-restapi--json-safe-decoding (beg end)
+  "Decode JSON from BEG to END in current buffer to plist.
+`json-read-from-string' is slow because it create temp buffer.
+Used for stream and not stream.  Return nil if error."
+  (cui--debug "cui-restapi--json-safe-decoding")
+  (let ((json-object-type 'plist)
+        (json-key-type 'symbol)
+        (json-array-type 'vector)
+        err1 err2)
+    (goto-char beg)
+    ;; - Decoding attempt 1 fast
+    (or (condition-case _err
+            (json-read)
+          (error
+           (setq err1 t)
+           nil))
+        ;; - Decoding attempt 2 slow
+        (when err1
+          (condition-case _err
+              (json-read-from-string (cui-restapi--clean-unicode-text (buffer-substring-no-properties beg end)))
+            (error
+             (setq err2 t)
+             nil))))))
 
 
 (defun cui-restapi--url-request-on-change-function (_beg _end _len)
@@ -1535,95 +1574,95 @@ Called within `url-retrieve' buffer, from `after-change-functions'
 Return JSOIN in plist format."
   (when (and (boundp 'url-http-end-of-headers)
              url-http-end-of-headers
+             cui-restapi--current-request-is-streamed
              (if cui-restapi--url-buffer-last-position-marker
-                 (> (- (point-max) (marker-position cui-restapi--url-buffer-last-position-marker)) 6) ; [DONE]
+                 (> (- (point-max) (marker-position cui-restapi--url-buffer-last-position-marker)) 10) ; [DONE]
                t))
     (save-excursion
       (save-match-data ; without it cause error integer-or-marker-p nil in 'url-http-chunked-encoding-after-change-function`
+        ;; Initialise or restore position.
         (if cui-restapi--url-buffer-last-position-marker
-            (goto-char cui-restapi--url-buffer-last-position-marker)
+            (goto-char (marker-position
+                        cui-restapi--url-buffer-last-position-marker))
           ;; else
           (goto-char url-http-end-of-headers)
-          (setq cui-restapi--url-buffer-last-position-marker (point-marker)))
-        (cui--debug "cui-restapi--url-request-on-change-function 1) %s" (- (point-max) (point)))
-        (cui--debug "cui-restapi--url-request-on-change-function 2) streaming? %s" cui-restapi--current-request-is-streamed)
-        ;; - Streamed
-        ;; multiple JSON objects prefixed with "data: " separated by empty line
+          (setq cui-restapi--url-buffer-last-position-marker
+                (copy-marker (point) t)))
+
+        (cui--debug "cui-restapi--url-request-on-change-function 1) %s" (- (point-max) (point)) url-http-end-of-headers cui-restapi--url-buffer-last-position-marker)
+        (set-buffer-multibyte t) ; force UTF-8 for url-buffer
+        ;; multiple JSON objects prefixed with "data: " or "event: " separated by empty line
         ;; This is a fast version of JSON decoding. We falback to slow version if error.
-        (when cui-restapi--current-request-is-streamed
-          (let ((errored nil)
-                (case-fold-search nil)
-                psave
-                line1) ; simple line
-            (set-buffer-multibyte t) ; force UTF-8 for url-buffer
-            (cui--debug "cui-restapi--url-request-on-change-function 3) %s %s %s" errored (point) (point-max))
-            ;; loop per chunks separated by empty line
-            (while (and (not errored) ; we decode chunks until unable to decode one, this mean that chunk should be received first.
-                        (search-forward "data: " nil t)) ; set cursor after "data: {" on "{"
+        (let ((case-fold-search nil)
+              (header-re "^\\(event\\|data\\): ")
+              (continue t))
+          (while continue
+            (goto-char (marker-position
+                        cui-restapi--url-buffer-last-position-marker))
 
-              (setq psave (point))
+            (if (not (re-search-forward header-re nil t)) ; SEARCH 1!
+                ;; No complete header yet — wait for more input.
+                (setq continue nil)
 
-              (cui--debug "cui-restapi--url-request-on-change-function 4) found: %s %s" (point) cui-restapi--url-buffer-last-position-marker)
-              (when (setq line1 (buffer-substring-no-properties (point) (line-end-position)))
-                (if (string= line1 "[DONE]") ;; "[DONE]" string found
-                    (progn
-                      (cui--debug "cui-restapi--url-request-on-change-function 10) DONE %s %s" (point) (point-max))
-                      (end-of-line)
-                      (set-marker cui-restapi--url-buffer-last-position-marker (point))
+              ;; else
+              (cui--debug "cui-restapi--url-request-on-change-function 3) %s %s" (point) (point-max))
 
-                      (remove-hook 'after-change-functions #'cui-restapi--url-request-on-change-function t)
+              (let* ((kind (match-string-no-properties 1))
+                     (payload-start (point))
+                     (next (save-excursion
+                             (goto-char payload-start)
+                             (when (re-search-forward header-re nil t)
+                               (match-beginning 0))))
+                     (lep (line-end-position))
+                     (payload (string-trim
+                               (buffer-substring-no-properties
+                                payload-start (or next lep)))))
 
-                      (funcall cui-restapi--current-url-request-callback nil) ; INSERT CALLBACK! - no do nothing
-                      (cui--debug "cui-restapi--url-request-on-change-function 11) DONE"))
-                  ;; - else not DONE
-                  (let ((json-object-type 'plist)
-                        (json-key-type 'symbol)
-                        (json-array-type 'vector)
-                        ;; (tmp-buf (or cui-restapi--tmp-buf
-                        ;;              (setq cui-restapi--tmp-buf (generate-new-buffer " *temp*" t))))
-                        data
-                        line) ; multi-line if splitted
-                    ;; - Decoding attempt 1.
-                    (condition-case _err
+                (cui--debug "cui-restapi--url-request-on-change-function 4) %s %s" next payload)
+
+                (cond
+
+                 ;; --- ufo case ---
+                 ((and (string= kind "data")
+                       next
+                       (string= payload "ok"))
+                  (set-marker cui-restapi--url-buffer-last-position-marker lep))
+                 ;; --- terminal markers ---
+                 ((and (string= kind "data")
+                       (not next)
+                       (string= payload "[DONE]"))
+                  (set-marker cui-restapi--url-buffer-last-position-marker lep)
+                  (remove-hook 'after-change-functions
+                               #'cui-restapi--url-request-on-change-function t)
+                  (funcall cui-restapi--current-url-request-callback nil)
+                  (setq continue nil))
+
+                 ((and (string= kind "event")
+                       (or (string= payload "close")
+                           (string= payload "end")
+                           (string= payload "finish")))
+                  (set-marker cui-restapi--url-buffer-last-position-marker lep)
+                  (remove-hook 'after-change-functions
+                               #'cui-restapi--url-request-on-change-function t)
+                  (funcall cui-restapi--current-url-request-callback nil)
+                  (setq continue nil))
+
+                 ;; --- plain events: commit and move on ---
+                 ((string= kind "event")
+                  (set-marker cui-restapi--url-buffer-last-position-marker lep))
+
+                 ;; --- data: must decode before committing ---
+                 ((and (string= kind "data") next)
+                  (let ((data (cui-restapi--json-safe-decoding payload-start next)))
+                    (if data
                         (progn
-                          ;; (erase-buffer)
-                          ;; (insert line1)
-                          ;; (goto-char (point-min))
-                          (setq data (json-read)))
-                      (error
-                       (setq errored t)
-                       nil))
-                    ;; - Decoding attempt 2.
-                    (when errored
-                      (cui--debug "cui-restapi--url-request-on-change-function 6) - Decoding attempt 2")
-                      (goto-char psave)
-                      (setq line
-                            ;; if string splitted in url-buffer for some reason. we look for empty lines as a separateror.
-                            (string-join
-                             (nreverse
-                              (let ((lines (list (buffer-substring-no-properties (point) (line-end-position))))
-                                    line-cur)
-                                (while (and (= (forward-line) 0) ; if not end of buffer
-                                            (progn
-                                              (setq line-cur (buffer-substring-no-properties (point) (line-end-position)))
-                                              (unless (string-empty-p line-cur)
-                                                (push line-cur lines)))))
-                                lines)))) ; stop at empty next line.
-                      (cui--debug "cui-restapi--url-request-on-change-function 7) - Decoding attempt 2: %s" line)
-                      (setq data (cui-restapi--json-safe-decoding line))
-                      (if data
-                          (setq errored nil)))
-                    (cui--debug "cui-restapi--url-request-on-change-function 8) data? %s" data)
+                          (set-marker cui-restapi--url-buffer-last-position-marker
+                                      next)
+                          (funcall cui-restapi--current-url-request-callback data))
+                      ;; Incomplete / malformed — leave marker, retry later.
+                      (setq continue nil))))
 
-                    (when data ;; errored is nil
-                      ;; save only if data or DONE
-                      (set-marker cui-restapi--url-buffer-last-position-marker (point))
-                      (cui--debug "cui-restapi--url-request-on-change-function 9) - request-callback")
-                      (funcall cui-restapi--current-url-request-callback data) ; INSERT CALLBACK!
-                      )))))))
-
-        ;; - Not-streamed - handled in url-retrieve event
-        ))))
+                 (t (setq continue nil)))))))))))
 
 
 ;; -=-= Reporter & Requests interrupt functions

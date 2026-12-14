@@ -71,7 +71,9 @@ Arguments TYPE CONTENT BEFORE-POS STREAM parameters described in
                 type
                 (type-of type))
     (if (and stream (eq type 'end))
-        (cui-optional-remove-distant-empty-lines (save-excursion (cui-block-previous-message)))
+        (let ((prev (save-excursion (cui-block-previous-message))))
+          (when prev
+            (cui-optional-remove-distant-empty-lines prev)))
       ;; else - not stream
       (cui-optional-remove-distant-empty-lines before-pos))))
 
@@ -245,6 +247,7 @@ Works outside `org-mode' too."
 
 (defun cui-optional-markdown-blocks-correct-dashes-hook-function (beg end)
   "Replace hyphen with em-dash or en-dash in the last user messagges.
+Also replace single and double quotes.
 BEG END is last message in current CUI block, where we replace hyphens
  that satisfly some requirements:
 - (–) en-dash for range and relationships.
@@ -255,7 +258,7 @@ Arguments BEG END described in`cui-before-send-hook' hook."
   (save-excursion
     (let ((regions (cui-block--markdown-block-regions beg end))
           changes) ; list of (cons pos en-dash/em-dash)
-      ;; Pass 1: collect (pos . replacement) without mutating the buffer.
+      ;; - Replacing dashes Pass 1: collect (pos . replacement) without mutating the buffer.
       (goto-char beg)
       (while (re-search-forward "-" end t)
         (let ((pos (1- (point))))
@@ -270,11 +273,27 @@ Arguments BEG END described in`cui-before-send-hook' hook."
             (pcase (cui-optional--classify-hyphen pos)
               ('en-dash (push (cons pos ?–) changes))
               ('em-dash (push (cons pos ?—) changes)))))) ; maybe better ":" instead?
-      ;; Pass 2: apply from the end so earlier positions stay valid.
+      ;; - Replacing dashes Pass 1: apply from the end so earlier positions stay valid.
       (dolist (c (sort changes (lambda (a b) (> (car a) (car b)))))
         (goto-char (car c))
         (delete-char 1)
-        (insert-char (cdr c) 1)))))
+        (insert-char (cdr c) 1))
+      ;; - Replacing quotes
+      (goto-char beg)
+      (while (re-search-forward "\\(“\\|”\\|‘\\|’\\)" end t)
+        (let ((ch (char-before))
+              (pos (progn (backward-char 1) (point))))
+          (unless (save-excursion (or (cui-block--markdown-in-quotes-p pos)
+                                      (cui-block--at-special-p pos '(table quote chat-prefix link latex))
+                                      (progn
+                                        (goto-char pos)
+                                        (cui-block--markdown-block-p beg end regions)))) ; use regions for speed
+            (delete-char 1)
+            (if (member ch '(?‘ ?’))
+                (insert-char ?\')
+              ;; else
+              (insert-char ?\"))))))))
+
 
 ;; To Test:
 ;; (let ((reg (cui-block--chat-the-last-region (cui-block-p))))

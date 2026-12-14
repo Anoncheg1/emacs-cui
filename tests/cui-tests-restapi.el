@@ -360,7 +360,7 @@
            (m (mark-marker)))
       (set-marker m (point) (current-buffer)) ; requred
       (cui-block--insert-stream-response (mark-marker) test-val0)
-      (should (string-equal (buffer-string) "\n[ai]: \nIt seems ")))))
+      (should (string-equal (buffer-string) "\n[ai]:\nIt seems ")))))
 
 ;; -=-= For: `cui-restapi--url-request-on-change-function'
 (defvar callback-n-test 0)
