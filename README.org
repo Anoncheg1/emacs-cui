@@ -302,36 +302,36 @@ We customize all aspects of HTTP request to site.
 
 ;; - stream (SSE) response processing
 ;; For records: data: {"id":41,"type":"message","display_title":"","conversation_id":"4957bc738d5e7811","message_id":"563f804fd3854ce2","message":{"component":"markdown","action":"append","title":"","content":"some staff。"},"created":1797210893990,"status":"running","stepId":"92312967ffe73e31"}
-;; (defun my/cui-restapi--normalize-response (orig-fun &rest args)
-;;   (or (apply orig-fun args)
-;;       (let* ((response (car args))
-;;              (response-type (plist-get response 'type)))
-;;         (or (when (or (string= response-type "message")
-;;                       (string= response-type "think"))
-;;               (let* ((message (plist-get response 'message))
-;;                      (content (plist-get message 'content)))
-;;                 (cui--debug "cui-restapi--normalize-response N1")
-;;                 (when content
-;;                   (let ((text (decode-coding-string (encode-coding-string content 'utf-8 't) 'utf-8)))
-;;                     (cui--debug "cui-restapi--normalize-response N2 %s" text)
-;;                     (when (not (string-empty-p text))
-;;                       (list (make-cui-block--response :type 'role :payload (if (string= response-type "message")
-;;                                                                                "assistant"
-;;                                                                              ;; else
-;;                                                                              "assistant_reason"))
-;;                             (make-cui-block--response :type 'text :payload text)))))))
-;;             (when (and (string= response-type "finish")
-;;                        (plist-get response 'message))
-;;               (let* ((message (plist-get response 'message))
-;;                      (error-message (plist-get message 'error))
-;;                      (error-code (plist-get message 'code)))
-;;                 (cui--debug "cui-restapi--normalize-response N3 %s" error-code)
-;;                 (if (and error-message error-code)
-;;                     (list
-;;                      (make-cui-block--response :type 'error :payload
-;;                                                (format "Code: %s Error: %s" error-code (decode-coding-string error-message 'utf-8))))
-;;                   ;; else
-;;                   (list (make-cui-block--response :type 'stop :payload "finish")))))))))
+(defun my/cui-restapi--normalize-response (orig-fun &rest args)
+  (or (apply orig-fun args)
+      (let* ((response (car args))
+             (response-type (plist-get response 'type)))
+        (or (when (or (string= response-type "message")
+                      (string= response-type "think"))
+              (let* ((message (plist-get response 'message))
+                     (content (plist-get message 'content)))
+                (cui--debug "cui-restapi--normalize-response N1")
+                (when content
+                  (let ((text (decode-coding-string (encode-coding-string content 'utf-8 't) 'utf-8)))
+                    (cui--debug "cui-restapi--normalize-response N2 %s" text)
+                    (when (not (string-empty-p text))
+                      (list (make-cui-block--response :type 'role :payload (if (string= response-type "message")
+                                                                               "assistant"
+                                                                             ;; else
+                                                                             "assistant_reason"))
+                            (make-cui-block--response :type 'text :payload text)))))))
+            (when (and (string= response-type "finish")
+                       (plist-get response 'message))
+              (let* ((message (plist-get response 'message))
+                     (error-message (plist-get message 'error))
+                     (error-code (plist-get message 'code)))
+                (cui--debug "cui-restapi--normalize-response N3 %s" error-code)
+                (if (and error-message error-code)
+                    (list
+                     (make-cui-block--response :type 'error :payload
+                                               (format "Code: %s Error: %s" error-code (decode-coding-string error-message 'utf-8))))
+                  ;; else
+                  (list (make-cui-block--response :type 'stop :payload "finish")))))))))
 
 ;; (advice-add 'cui-restapi--normalize-response :around #'my/cui-restapi--normalize-response)
 
