@@ -1542,7 +1542,7 @@ Used for stream and not stream.  Return nil if error."
   (let ((json-object-type 'plist)
         (json-key-type 'symbol)
         (json-array-type 'vector)
-        err1 err2)
+        err1)
     (goto-char beg)
     ;; - Decoding attempt 1 fast
     (or (condition-case _err
@@ -1555,7 +1555,6 @@ Used for stream and not stream.  Return nil if error."
           (condition-case _err
               (json-read-from-string (cui-restapi--clean-unicode-text (buffer-substring-no-properties beg end)))
             (error
-             (setq err2 t)
              nil))))))
 
 
