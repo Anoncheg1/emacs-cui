@@ -1436,15 +1436,19 @@ Return text of message."
 ;;              finish_reason "stop"
 ;;              index 0)]))
 (defun cui-restapi--normalize-response (response)
-  "Extract tree things: messages, error and stop event from JSON.
-For stream=True for server-sent events (SSE). stream=False support is
- limited.
-RESPONSE is plist with JSON.
-For data: and event: records we parse right part of data: here only.
-Called with result of `cui-restapi--url-request-on-change-function'
- function.
-Return list or responses, with every response as `cui-block--response'
- or nil if RESPONSE is nil or not one patter was not matched."
+"Normalize an API RESPONSE into a list of `cui-block--response' objects.
+
+RESPONSE is a plist parsed from JSON, as returned by
+`cui-restapi--url-request-on-change-function'.
+
+Returnos a list of `cui-block--response' objects extracted from the
+response payload, or nil if RESPONSE is nil or no recognized pattern
+matched.
+
+Handles two response formats:
+- Server-Sent Events (SSE), used when stream=True. For each `data:' and
+  `event:' record, only the portion after `data:' is parsed here.
+- Non-streaming JSON (stream=False), with limited support."
   ;; (cui--debug "response:" response)
   (let ((error-message (plist-get response 'error)))
     (if error-message
@@ -1479,9 +1483,9 @@ Return list or responses, with every response as `cui-block--response'
                    (string= response-type "think"))
                (let* ((message (plist-get response 'message))
                       (content (plist-get message 'content)))
-                 (cui--debug "cui-restapi--normalize-response N1")
+                 ;; (cui--debug "cui-restapi--normalize-response N1")
                  (when content
-                   (cui--debug "cui-restapi--normalize-response N2 %s" content)
+                   ;; (cui--debug "cui-restapi--normalize-response N2 %s" content)
                    (when (not (string-empty-p content))
                      (list (make-cui-block--response :type 'role :payload (if (string= response-type "message")
                                                                               "assistant"
@@ -1493,7 +1497,7 @@ Return list or responses, with every response as `cui-block--response'
           (let* ((message (plist-get response 'message))
                  (error-message (plist-get message 'error))
                  (error-code (plist-get message 'code)))
-            (cui--debug "cui-restapi--normalize-response N3 %s" error-code)
+            ;; (cui--debug "cui-restapi--normalize-response N3 %s" error-code)
             (if (and error-message error-code)
                 (list
                  (make-cui-block--response :type 'error :payload
