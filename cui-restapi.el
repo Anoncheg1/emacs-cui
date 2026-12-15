@@ -703,230 +703,9 @@ once.
               ;; (setq url-buffer nil)
               (cui-timers--interrupt-current-request url-buffer #'cui-restapi--stop-tracking-url-request))))))))
 
-;; -=-= Normalize, cui-restapi--url-request
 
-;; Together.xyz 2025
-;; '(id "nz7KyaB-3NKUce-9539d1912ce8b148" object "chat.completion" created 1750575101 model "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free" prompt []
-;;   choices [(finish_reason "length" seed 3309196889559996400 logprobs nil index 0
-;;             message (role "assistant" content " The answer is simple: live a long time. But how do you do that? Well, itâs not as simple as it sounds." tool_calls []))] usage (prompt_tokens 5 completion_tokens 150 total_tokens 155 cached_tokens 0))
 
-(defun cui-restapi--get-single-response-text (&optional response)
-  "Return text from RESPONSE or nil and signal error if it have \"error\" field.
-After receiving and decoding JSON from reply.
-Optional argument RESPONSE is decoded in
- `cui-restapi--json-safe-decoding' JSON with reply for not-stream
- request in plist format.
-For Completion LLM mode. Used as callback for `cui-restapi--url-request'.
-Same to `cui-restapi--normalize-response' that used for stream.
-
-We use separate version, because streaming is complicated,
-but we will keep them interchangable.
-
-Result used for `cui-block--insert-single-response'.
-Error should be handled before calling this function in
- `cui-restapi--url-maybe-show-request-error'.
-Return text of message."
-  (when response
-    (cui--debug "cui-restapi--get-single-response-text response:" response)
-    ;; check for error, just in case.
-    (when-let* ((err-obj (plist-get response 'error))
-                (mes (or (plist-get err-obj 'message)
-                         (prin1-to-string err-obj))))
-      (error mes))
-
-    ;; - main
-    (let* ((choices (plist-get response 'choices))
-           (choice-list (if (vectorp choices) (append choices nil) choices)) ; Convert vector to list if needed; keep list as-is
-           (parts nil))                                                    ; Accumulator list for extracted strings
-      (dolist (choice choice-list)
-        (let ((msg (plist-get choice 'message)))                             ; Extract `message` plist from current choice
-          (when msg
-            (push (plist-get choice 'text) parts)                         ;   Legacy Text Completions (/v1/completions)
-            (push (plist-get msg 'reasoning_content) parts)               ; Push raw string (or nil) onto `parts`
-
-            (let ((content (plist-get msg 'content)))
-              (when content
-                (if (stringp content)
-                    (push (plist-get msg 'content) parts)               ; standard for /v1/chat/completions
-                  ;; else
-                  (push (plist-get content 'text) parts)))))))                      ; OpenAI: Responses API & Open Responses (/v1/responses)
-
-      (delq nil parts)                                                ; delete nil element, mutate parts
-      (if parts                                                       ; Ensure at least one non-nil string part exists
-          (mapconcat #'identity
-                     (mapcar (lambda (part)                                     ; Map UTF-8 decoding over each item in `parts`
-                               (if part (decode-coding-string part 'utf-8) "")) ; Decode non-nil part, or map nil to empty string
-                             (nreverse parts))
-                     "\n---\n")
-        ;; else
-        (error "Fail to decode response")))))                              ; Signal an error if `parts` is empty/nil
-
-;; (let* ((choices (plist-get response 'choices))
-;;        (choice-list (if (vectorp choices) (append choices nil) choices))
-;;        (parts nil))
-;;   (dolist (choice choice-list)
-;;     (let* ((msg (plist-get choice 'message))
-;;            (piece (or (plist-get choice 'text)
-;;                       (concat (or (plist-get msg 'reasoning_content) "")
-;;                               (or (plist-get msg 'content) "")))))
-;;       (push piece parts)))
-;;   (if parts
-;;       (decode-coding-string (apply #'concat (nreverse parts)) 'utf-8)
-;;     (error "Fail to decode response")))
-
-;; Here is an example for how a full sequence of OpenAI responses looks like:
-;; '((id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta (role "assistant" content "") logprobs nil finish_reason nil)])
-;;   (id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta (content "Hello") logprobs nil finish_reason nil)])
-;;   (id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta (content ",") logprobs nil finish_reason nil)])
-;;   (id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta (content " Robert") logprobs nil finish_reason nil)])
-;;   (id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta nil logprobs nil finish_reason "stop")])
-;;   nil)
-;;
-;; and Anthropic:
-;; '((type "message_start" message (id "msg_01HoMq4LgkUpHpkXqXoZ7R1W" type "message" role "assistant" model "claude-3-5-sonnet-20240620" content [] stop_reason nil stop_sequence nil usage (input_tokens 278 output_tokens 2)))
-;;   (type "content_block_start" index 0 content_block (type "text" text ""))
-;;   (type "ping")
-;;   (type "content_block_delta" index 0 delta (type "text_delta" text "Hello Robert"))
-;;   (type "content_block_delta" index 0 delta (type "text_delta" text "."))
-;;   (type "content_block_stop" index 0)
-;;   (type "message_delta" delta (stop_reason "end_turn" stop_sequence nil) usage (output_tokens 22))
-;;   (type "message_stop"))
-;;
-;; and Google
-;; '((created 1745008491
-;;    model "gemini-2.5-pro-preview-03-25"
-;;    object "chat.completion.chunk"
-;;    choices [(delta (content "Hello Robert! How can I help you today?"
-;;                     role "assistant")
-;;              finish_reason "stop"
-;;              index 0)]))
-(defun cui-restapi--normalize-response (response)
-  "This function normalizes JSON data in OpenAI-style but with some differences.
-RESPONSE is plist is one JSON message of the stream response as a chunk of full
-response.
-Return list or responses, with every response as `cui-block--response'."
-  ;; (cui--debug "response:" response)
-  (let ((error-message (plist-get response 'error)))
-    (if error-message
-        (list (make-cui-block--response :type 'error :payload (or (plist-get response 'message) error-message)))
-      ;;else
-      (let ((response-type (plist-get response 'type)))
-
-        ;; first try anthropic
-        (cond
-         ((string= response-type "ping") nil)
-         ((string= response-type "message_start")
-          (let ((role (plist-get (plist-get response 'message) 'role)))
-            (when role
-              (list (make-cui-block--response :type 'role :payload role)))))
-         ((string= response-type "content_block_start")
-          (when-let* ((text (plist-get (plist-get response 'content_block) 'text))
-                      (text (when text (decode-coding-string (encode-coding-string text 'utf-8 't) 'utf-8))))
-            (list (make-cui-block--response :type 'text :payload text))))
-         ((string= response-type "content_block_delta")
-          (when-let* ((text (plist-get (plist-get response 'delta) 'text))
-                      (text (when text (decode-coding-string (encode-coding-string text 'utf-8 't) 'utf-8))))
-            (list (make-cui-block--response :type 'text :payload text))))
-         ((string= response-type "content_block_stop") nil)
-         ((string= response-type "message_delta")
-          (when-let* ((stop-reason (plist-get (plist-get response 'delta) 'stop_reason))
-                      (stop-reason (when stop-reason (decode-coding-string (encode-coding-string stop-reason 'utf-8 't) 'utf-8))))
-            (list (make-cui-block--response :type 'stop :payload stop-reason))))
-         ((string= response-type "message_stop") nil)
-
-         ;; ai.so.com
-         ((and (or (string= response-type "message")
-                   (string= response-type "think"))
-               (let* ((message (plist-get response 'message))
-                      (content (plist-get message 'content)))
-                 (cui--debug "cui-restapi--normalize-response N1")
-                 (when content
-                   (let ((text (decode-coding-string (encode-coding-string content 'utf-8 't) 'utf-8)))
-                     (cui--debug "cui-restapi--normalize-response N2 %s" text)
-                     (when (not (string-empty-p text))
-                       (list (make-cui-block--response :type 'role :payload (if (string= response-type "message")
-                                                                                "assistant"
-                                                                              ;; else
-                                                                              "assistant_reason"))
-                             (make-cui-block--response :type 'text :payload text))))))))
-         ((and (string= response-type "finish")
-               (plist-get response 'message))
-          (let* ((message (plist-get response 'message))
-                 (error-message (plist-get message 'error))
-                 (error-code (plist-get message 'code)))
-            (cui--debug "cui-restapi--normalize-response N3 %s" error-code)
-            (if (and error-message error-code)
-                (list
-                 (make-cui-block--response :type 'error :payload
-                                           (format "Code: %s Error: %s" error-code (decode-coding-string error-message 'utf-8)))
-                 (make-cui-block--response :type 'stop :payload "finish"))
-              ;; else
-              (list (make-cui-block--response :type 'stop :payload "finish")))))
-
-         ;; try perplexity.ai
-         ((and (plist-get response 'model) (string-prefix-p "llama-" (plist-get response 'model)))
-          (let ((choices (plist-get response 'choices)))
-            (when (and choices (> (length choices) 0))
-              (let* ((choice (aref choices 0))
-                     (mes (plist-get choice 'message))
-                     (delta (plist-get choice 'delta))
-                     (role (or (plist-get delta 'role) (plist-get mes 'role)))
-                     (text (or (plist-get delta 'content) (plist-get mes 'content)))
-                     (finish-reason (plist-get choice 'finish_reason)))
-                (append
-                 (when role
-                   (list (make-cui-block--response :type 'role :payload role)))
-                 (when text
-                   (setq text (decode-coding-string (encode-coding-string text 'utf-8 't) 'utf-8))
-                   (list (make-cui-block--response :type 'text :payload text)))
-                 (when finish-reason
-                   (list (make-cui-block--response :type 'stop :payload finish-reason))))))))
-
-         ;; single message e.g. from non-streamed completion. Repeat `cui-restapi--get-single-response-text'
-         ((let ((choices (plist-get response 'choices)))
-            (and (= 1 (length choices))
-                 (plist-get (aref choices 0) 'message)))
-          (let* ((choices (plist-get response 'choices))
-                 (choice (aref choices 0))
-                 (text (plist-get (plist-get choice 'message) 'content))
-                 (text (when text (decode-coding-string (encode-coding-string text 'utf-8 't) 'utf-8)))
-                 (role (plist-get (plist-get choice 'message) 'role))
-                 (finish-reason (or (plist-get choice 'finish_reason) 'stop)))
-            (list (make-cui-block--response :type 'role :payload role)
-                  (make-cui-block--response :type 'text :payload text)
-                  (make-cui-block--response :type 'stop :payload finish-reason))))
-
-         ;; try openai, deepseek, gemini streamed
-         (t (let ((choices (plist-get response 'choices)))
-              (cl-loop for choice across choices
-                       append (let* ((delta (plist-get choice 'delta))
-                                     (role (let ((role (plist-get delta 'role)))
-                                             (when role
-                                               (if (and (string= "assistant" role)
-                                                        (plist-get delta 'reasoning_content))
-                                                   "assistant_reason"
-                                                 role))))
-                                     (text (plist-get (plist-get choice 'delta) 'content))
-                                     (text (when text (decode-coding-string (encode-coding-string text 'utf-8 't) 'utf-8)))
-                                     (reasoning-text (plist-get delta 'reasoning_content))
-                                     (reasoning-text (when reasoning-text (decode-coding-string (encode-coding-string reasoning-text 'utf-8 't) 'utf-8)))
-                                     (finish-reason (plist-get choice 'finish_reason))
-                                     (result nil))
-                                (when finish-reason
-                                  (push (make-cui-block--response :type 'stop :payload finish-reason) result))
-                                (when (and reasoning-text (> (length reasoning-text) 0))
-                                  ;; (setq cui-restapi--currently-reasoning t)
-                                  (push (make-cui-block--response :type 'text :payload reasoning-text) result))
-                                (when (and text (> (length text) 0))
-                                  (push (make-cui-block--response :type 'text :payload text) result))
-                                ;; (when cui-restapi--currently-reasoning
-                                ;;   (setq cui-restapi--currently-reasoning nil)
-                                ;;   (push (make-cui-block--response :type 'role :payload "assistant") result)))
-                                (when role
-                                  (push (make-cui-block--response :type 'role :payload role) result))
-                                result)))))))))
-
-;; cui-restapi-request
+;; -=-= cui-restapi-request
 (cl-defun cui-restapi--url-request (service model callback &optional &key prompt messages max-tokens temperature top-p frequency-penalty presence-penalty stream)
   "Use API to LLM to request and get response.
 Executed by `cui-restapi-request-prepare'
@@ -1518,6 +1297,7 @@ Return two thinks as cons: encoded to JSON and source list of cons with
 ;; (princ (json-encode
 ;;  (cui-restapi--payload :extra '("var1" "A"))))
 
+;; -=-= Cleaning, JSON decoding
 (defun cui-restapi--clean-unicode-text (str)
   "Remove ASCII control chars except tab, newline, and carriage return.
 Also trim.
@@ -1546,7 +1326,7 @@ Used for stream and not stream.  Return nil if error."
     (goto-char beg)
     ;; - Decoding attempt 1 fast
     (or (condition-case _err
-            (json-read)
+            (decode-coding-string (json-read) 'utf-8)
           (error
            (setq err1 t)
            nil))
@@ -1558,24 +1338,262 @@ Used for stream and not stream.  Return nil if error."
              nil))))))
 
 
+;; -=-= Normalize-parse, stream and not stream
+
+;; Together.xyz 2025
+;; '(id "nz7KyaB-3NKUce-9539d1912ce8b148" object "chat.completion" created 1750575101 model "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free" prompt []
+;;   choices [(finish_reason "length" seed 3309196889559996400 logprobs nil index 0
+;;             message (role "assistant" content " The answer is simple: live a long time. But how do you do that? Well, itâs not as simple as it sounds." tool_calls []))] usage (prompt_tokens 5 completion_tokens 150 total_tokens 155 cached_tokens 0))
+
+(defun cui-restapi--get-single-response-text (&optional response)
+  "Return text from RESPONSE or nil and signal error if it have \"error\" field.
+After receiving and decoding JSON from reply.
+Optional argument RESPONSE is decoded in
+ `cui-restapi--json-safe-decoding' JSON with reply for not-stream
+ request in plist format.
+For Completion LLM mode. Used as callback for `cui-restapi--url-request'.
+Same to `cui-restapi--normalize-response' that used for stream.
+
+We use separate version, because streaming is complicated,
+but we will keep them interchangable.
+
+Result used for `cui-block--insert-single-response'.
+Error should be handled before calling this function in
+ `cui-restapi--url-maybe-show-request-error'.
+Return text of message."
+  (when response
+    (cui--debug "cui-restapi--get-single-response-text response:" response)
+    ;; check for error, just in case.
+    (when-let* ((err-obj (plist-get response 'error))
+                (mes (or (plist-get err-obj 'message)
+                         (prin1-to-string err-obj))))
+      (error mes))
+
+    ;; - main
+    (let* ((choices (plist-get response 'choices))
+           (choice-list (if (vectorp choices) (append choices nil) choices)) ; Convert vector to list if needed; keep list as-is
+           (parts nil))                                                    ; Accumulator list for extracted strings
+      (dolist (choice choice-list)
+        (let ((msg (plist-get choice 'message)))                             ; Extract `message` plist from current choice
+          (when msg
+            (push (plist-get choice 'text) parts)                         ;   Legacy Text Completions (/v1/completions)
+            (push (plist-get msg 'reasoning_content) parts)               ; Push raw string (or nil) onto `parts`
+
+            (let ((content (plist-get msg 'content)))
+              (when content
+                (if (stringp content)
+                    (push (plist-get msg 'content) parts)               ; standard for /v1/chat/completions
+                  ;; else
+                  (push (plist-get content 'text) parts)))))))                      ; OpenAI: Responses API & Open Responses (/v1/responses)
+
+      (delq nil parts)                                                ; delete nil element, mutate parts
+      (if parts                                                       ; Ensure at least one non-nil string part exists
+          (mapconcat #'identity
+                     (mapcar (lambda (part)                                     ; Map UTF-8 decoding over each item in `parts`
+                               (if part (decode-coding-string part 'utf-8) "")) ; Decode non-nil part, or map nil to empty string
+                             (nreverse parts))
+                     "\n---\n")
+        ;; else
+        (error "Fail to decode response")))))                              ; Signal an error if `parts` is empty/nil
+
+;; (let* ((choices (plist-get response 'choices))
+;;        (choice-list (if (vectorp choices) (append choices nil) choices))
+;;        (parts nil))
+;;   (dolist (choice choice-list)
+;;     (let* ((msg (plist-get choice 'message))
+;;            (piece (or (plist-get choice 'text)
+;;                       (concat (or (plist-get msg 'reasoning_content) "")
+;;                               (or (plist-get msg 'content) "")))))
+;;       (push piece parts)))
+;;   (if parts
+;;       (decode-coding-string (apply #'concat (nreverse parts)) 'utf-8)
+;;     (error "Fail to decode response")))
+
+;; Here is an example for how a full sequence of OpenAI responses looks like:
+;; '((id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta (role "assistant" content "") logprobs nil finish_reason nil)])
+;;   (id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta (content "Hello") logprobs nil finish_reason nil)])
+;;   (id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta (content ",") logprobs nil finish_reason nil)])
+;;   (id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta (content " Robert") logprobs nil finish_reason nil)])
+;;   (id "chatcmpl-9hM1UJgWe4cWKcJKvoMBzzebOOzli" object "chat.completion.chunk" created 1720119788 model "gpt-4o-2024-05-13" system_fingerprint "fp_d576307f90" choices [(index 0 delta nil logprobs nil finish_reason "stop")])
+;;   nil)
+;;
+;; and Anthropic:
+;; '((type "message_start" message (id "msg_01HoMq4LgkUpHpkXqXoZ7R1W" type "message" role "assistant" model "claude-3-5-sonnet-20240620" content [] stop_reason nil stop_sequence nil usage (input_tokens 278 output_tokens 2)))
+;;   (type "content_block_start" index 0 content_block (type "text" text ""))
+;;   (type "ping")
+;;   (type "content_block_delta" index 0 delta (type "text_delta" text "Hello Robert"))
+;;   (type "content_block_delta" index 0 delta (type "text_delta" text "."))
+;;   (type "content_block_stop" index 0)
+;;   (type "message_delta" delta (stop_reason "end_turn" stop_sequence nil) usage (output_tokens 22))
+;;   (type "message_stop"))
+;;
+;; and Google
+;; '((created 1745008491
+;;    model "gemini-2.5-pro-preview-03-25"
+;;    object "chat.completion.chunk"
+;;    choices [(delta (content "Hello Robert! How can I help you today?"
+;;                     role "assistant")
+;;              finish_reason "stop"
+;;              index 0)]))
+(defun cui-restapi--normalize-response (response)
+  "Extract tree things: messages, error and stop event from JSON.
+For stream=True for server-sent events (SSE). stream=False support is
+ limited.
+RESPONSE is plist with JSON.
+For data: and event: records we parse right part of data: here only.
+Called with result of `cui-restapi--url-request-on-change-function'
+ function.
+Return list or responses, with every response as `cui-block--response'
+ or nil if RESPONSE is nil or not one patter was not matched."
+  ;; (cui--debug "response:" response)
+  (let ((error-message (plist-get response 'error)))
+    (if error-message
+        (list (make-cui-block--response :type 'error :payload (or (plist-get response 'message) error-message)))
+      ;;else
+      (let ((response-type (plist-get response 'type)))
+
+        ;; first try anthropic
+        (cond
+         ((string= response-type "ping") nil)
+         ((string= response-type "message_start")
+          (let ((role (plist-get (plist-get response 'message) 'role)))
+            (when role
+              (list (make-cui-block--response :type 'role :payload role)))))
+         ((string= response-type "content_block_start")
+          (let ((text (plist-get (plist-get response 'content_block) 'text)))
+            (when text
+              (list (make-cui-block--response :type 'text :payload text)))))
+         ((string= response-type "content_block_delta")
+          (let ((text (plist-get (plist-get response 'delta) 'text)))
+            (when text
+              (list (make-cui-block--response :type 'text :payload text)))))
+         ;; ((string= response-type "content_block_stop") nil)
+         ((string= response-type "message_delta")
+          (let ((stop-reason (plist-get (plist-get response 'delta) 'stop_reason)))
+            (when stop-reason
+              (list (make-cui-block--response :type 'stop :payload stop-reason)))))
+         ;; ((string= response-type "message_stop") nil)
+
+         ;; ai.so.com
+         ((and (or (string= response-type "message")
+                   (string= response-type "think"))
+               (let* ((message (plist-get response 'message))
+                      (content (plist-get message 'content)))
+                 (cui--debug "cui-restapi--normalize-response N1")
+                 (when content
+                   (cui--debug "cui-restapi--normalize-response N2 %s" content)
+                   (when (not (string-empty-p content))
+                     (list (make-cui-block--response :type 'role :payload (if (string= response-type "message")
+                                                                              "assistant"
+                                                                            ;; else
+                                                                            "assistant_reason"))
+                           (make-cui-block--response :type 'text :payload content)))))))
+         ((and (string= response-type "finish")
+               (plist-get response 'message))
+          (let* ((message (plist-get response 'message))
+                 (error-message (plist-get message 'error))
+                 (error-code (plist-get message 'code)))
+            (cui--debug "cui-restapi--normalize-response N3 %s" error-code)
+            (if (and error-message error-code)
+                (list
+                 (make-cui-block--response :type 'error :payload
+                                           (format "Code: %s Error: %s" error-code error-message))
+                 (make-cui-block--response :type 'stop :payload "finish"))
+              ;; else
+              (list (make-cui-block--response :type 'stop :payload "finish")))))
+
+         ;; try perplexity.ai
+         ((and (plist-get response 'model) (string-prefix-p "llama-" (plist-get response 'model)))
+          (let ((choices (plist-get response 'choices)))
+            (when (and choices (> (length choices) 0))
+              (let* ((choice (aref choices 0))
+                     (mes (plist-get choice 'message))
+                     (delta (plist-get choice 'delta))
+                     (role (or (plist-get delta 'role) (plist-get mes 'role)))
+                     (text (or (plist-get delta 'content) (plist-get mes 'content)))
+                     (finish-reason (plist-get choice 'finish_reason)))
+                (append
+                 (when role
+                   (list (make-cui-block--response :type 'role :payload role)))
+                 (when text
+                   (list (make-cui-block--response :type 'text :payload text)))
+                 (when finish-reason
+                   (list (make-cui-block--response :type 'stop :payload finish-reason))))))))
+
+         ;; single message e.g. from non-streamed completion. Repeat `cui-restapi--get-single-response-text'
+         ((let ((choices (plist-get response 'choices)))
+            (and (= 1 (length choices))
+                 (plist-get (aref choices 0) 'message)))
+          (let* ((choices (plist-get response 'choices))
+                 (choice (aref choices 0))
+                 (text (plist-get (plist-get choice 'message) 'content))
+                 (role (plist-get (plist-get choice 'message) 'role))
+                 (finish-reason (or (plist-get choice 'finish_reason) 'stop)))
+            (list (make-cui-block--response :type 'role :payload role)
+                  (make-cui-block--response :type 'text :payload text)
+                  (make-cui-block--response :type 'stop :payload finish-reason))))
+
+         ;; try openai, deepseek, gemini streamed
+         (t (let ((choices (plist-get response 'choices)))
+              (cl-loop for choice across choices
+                       append (let* ((delta (plist-get choice 'delta))
+                                     (role (let ((role (plist-get delta 'role)))
+                                             (when role
+                                               (if (and (string= "assistant" role)
+                                                        (plist-get delta 'reasoning_content))
+                                                   "assistant_reason"
+                                                 role))))
+                                     (text (plist-get (plist-get choice 'delta) 'content))
+
+                                     (reasoning-text (plist-get delta 'reasoning_content))
+                                     (finish-reason (plist-get choice 'finish_reason))
+                                     (result nil))
+                                (when finish-reason
+                                  (push (make-cui-block--response :type 'stop :payload finish-reason) result))
+                                (when (and reasoning-text (> (length reasoning-text) 0))
+                                  ;; (setq cui-restapi--currently-reasoning t)
+                                  (push (make-cui-block--response :type 'text :payload reasoning-text) result))
+                                (when (and text (> (length text) 0))
+                                  (push (make-cui-block--response :type 'text :payload text) result))
+                                ;; (when cui-restapi--currently-reasoning
+                                ;;   (setq cui-restapi--currently-reasoning nil)
+                                ;;   (push (make-cui-block--response :type 'role :payload "assistant") result)))
+                                (when role
+                                  (push (make-cui-block--response :type 'role :payload role) result))
+                                result)))))))))
+
+;; -=-= on-change Stream SSE reading
+
 (defun cui-restapi--url-request-on-change-function (_beg _end _len)
-  "First function that read url-request buffer and extracts JSON stream responses.
-Used for streamed decoding.
-Arguments _BEG _END _LEN are not used.  They are:
-the positions of the beginning and end of the range of changed text,
-and the length in chars of the pre-change text replaced by that range.
-Call `cui-restapi--current-url-request-callback' with data.
-After processing call `cui-restapi--current-url-request-callback' with nil.
-This  callback  here  is `cui-block--insert-stream-response'  for  chat  or
-`cui-block--insert-single-response' for completion.
-Called within `url-retrieve' buffer, from `after-change-functions'
- variable and from callback of `url-request-buffer'.
+  "Parse newly arrived SSE-like records in the URL response buffer.
+
+First function that read and called within `url-retrieve' buffer by
+ `after-change-functions' hook to extracts data:, events: records (only
+ data: records have JSON).  Used for streaming mode only
+Also called from callback of `url-request-buffer'.
+
+Arguments _BEG _END _LEN are not used, the positions of the beginning
+ and end of the range of changed text, and the length in chars of the
+ pre-change text replaced by that range.
+
+Calls `cui-restapi--current-url-request-callback' with data, that
+ finally insert result to CUI block.
+
+
+This callback here is chain of `cui-restapi--normalize-response',
+ `cui-block--insert-stream-response' for chat or
+ `cui-block--insert-single-response' for completion. See
+ `cui-restapi-request-prepare'.
+
+At the end calls `cui-restapi--current-url-request-callback' with nil,
+ for compatibility with `cui-block--insert-single-response' only.
+
 Return JSOIN in plist format."
   (when (and (boundp 'url-http-end-of-headers)
              url-http-end-of-headers
              cui-restapi--current-request-is-streamed
              (if cui-restapi--url-buffer-last-position-marker
-                 (> (- (point-max) (marker-position cui-restapi--url-buffer-last-position-marker)) 10) ; [DONE]
+                 (> (- (point-max) (marker-position cui-restapi--url-buffer-last-position-marker)) 10) ; "data: [DONE]" - speed optimization
                t))
     (save-excursion
       (save-match-data ; without it cause error integer-or-marker-p nil in 'url-http-chunked-encoding-after-change-function`
@@ -1584,7 +1602,7 @@ Return JSOIN in plist format."
             (goto-char (marker-position
                         cui-restapi--url-buffer-last-position-marker))
           ;; else
-          (goto-char url-http-end-of-headers)
+          (goto-char (- url-http-end-of-headers 10)) ; -10 for safety, sometimes change.
           (setq cui-restapi--url-buffer-last-position-marker
                 (copy-marker (point) t)))
 
