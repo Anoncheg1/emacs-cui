@@ -781,24 +781,39 @@ Point and match data are modified as a side effect."
 ;; -=-= Markdown - block - regions, block-p, content-range
 
 (defun cui-block--markdown-block-regions (beg end)
-  "Return position of markdown subblocks begining and ending headers.
+  "Return positions of markdown subblocks beginning and ending at headers.
 Executes in non-`org-mode' as well.
 BEG and END is a range in which to search markdown.
-Positions in list are begining of lines with ```.
-Return list of integers or nil.
 
+Executes in non-`org-mode' as well.
+
+Blocks inside a section introduced by `cui-block--chat-prefixes-re'
+are ignored, because chat prefixes act as page separators.
+
+Return list of integers positions or nil.
+Positions in list are beginnings of lines with ```.
 Move pointer and modify the match data."
   (goto-char beg)
   (let (regions markdown-beg)
-    (while (and (< (point) end)
-                ;; 1) find begining of block
-                (and (re-search-forward cui-block--markdown-beg-end-re end t)  ; point is at end of line now or next line
-                     (setq markdown-beg (line-beginning-position)))
-                ;; 2) find end of block
-                (re-search-forward cui-block--markdown-end-re end t)) ; may be at the end of line or at next line
-      (push markdown-beg regions)
-      (push (line-beginning-position) regions))
-    ;; if last block without ending, we presume that it ends and "end"
+    (while (< (point) end)
+      (let* ((loop-start (point))
+             ;; 1) find next chat-prefix separator (or end if none).
+             (sep-found (re-search-forward cui-block--chat-prefixes-re end t))
+             (sep-beg (if sep-found (match-beginning 0) end))
+             (sep-end (if sep-found (match-end 0) end)))
+        ;; rewind to loop-start: the markdown search must cover
+        ;; [loop-start, sep-beg), which starts *before* the separator.
+        (goto-char loop-start)
+        ;; 2) find markdown block, bounded by sep-beg.
+        (if (and (re-search-forward cui-block--markdown-beg-end-re sep-beg t)
+                 (setq markdown-beg (line-beginning-position))
+                 (re-search-forward cui-block--markdown-end-re sep-beg t))
+            (progn
+              (push markdown-beg regions)
+              (push (line-beginning-position) regions))
+          ;; no block before separator: skip separator section
+          (goto-char (if sep-found sep-end end)))))
+    ;; trailing unterminated block
     (when (and regions
                (not (member markdown-beg regions))
                (progn (goto-char markdown-beg)
@@ -1363,7 +1378,7 @@ Argument INSERT-ME insert [ME]: at stop type of message."
         (setq cui-block--current-chat-role c-chat-role)))))
 
 ;; -=-= chat: collect-chat-messages
-(defun cui-block--get-chat-messages-positions (content-start content-end &optional prefix-re markdown-check)
+(defun cui-block--get-chat-messages-positions (content-start content-end &optional prefix-re) ;  markdown-check
   "Return a flat list of positions for chat messages in current buffer.
 Positions CONTENT-START CONTENT-END used as boundaries.
 If MARKDOWN-CHECK is not-nil, positions counted only if not in markdown
@@ -1374,24 +1389,24 @@ and additional positions of content start
 and content end at the beginin and the end of flat list."
   (when (< content-end content-start)
     (error "Point is at wrong position"))
-  (cui--debug "cui-block--get-chat-messages-positions %s" markdown-check)
+  (cui--debug "cui-block--get-chat-messages-positions")
   ;; (cui--debug "cui-block--get-chat-messages-positions N2" (buffer-substring-no-properties content-start content-end))
   (save-excursion
     (let ((prefix-re (or prefix-re cui-block--chat-prefixes-re))
-          (regions (cui-block--markdown-block-regions content-start content-end)) ; for speed
+          ;; (regions (cui-block--markdown-block-regions content-start content-end)) ; for speed
           (positions))
       (goto-char content-start)
       ;; Collect all chat header positions
       (while (re-search-forward prefix-re content-end t) ; point at begin of next line or after space
         ;; (cui--debug "messages-positions1 %s" (point))
         ;; check that we are not in markdown subblock
-        (if markdown-check ; if t enable markdown check
-            (unless (save-match-data
-                      (save-excursion
-                        (cui-block--markdown-block-p content-start content-end regions)))
-              (push (match-beginning 0) positions))
+        ;; (if markdown-check ; if t enable markdown check
+        ;;     (unless (save-match-data
+        ;;               (save-excursion
+        ;;                 (cui-block--markdown-block-p content-start content-end regions)))
+        ;;       (push (match-beginning 0) positions))
           ;; else
-          (push (match-beginning 0) positions))
+          (push (match-beginning 0) positions)
         (goto-char (match-end 0)))
       (setq positions (nreverse positions))
       ;; Ensure content-start is included first
@@ -2390,6 +2405,7 @@ TODO: fontify if there is only end of cui block on page."
   "Fontify markdown subblocks in cui blocks, up to LIMIT.
 Used as separate function with `cui-block--font-lock-fontify-markdown-and-org'
 for applying after others to replace smaller elements.
+It firstly find CUI block begin and end and then ............
 TODO: fontify if there is only end of cui block on page."
   ;; (print (list "cui-block--font-lock-fontify-markdown-and-org" (point) limit))
   (let ((case-fold-search t)

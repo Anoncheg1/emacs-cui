@@ -1596,9 +1596,10 @@ Return JSOIN in plist format."
   (when (and (boundp 'url-http-end-of-headers)
              url-http-end-of-headers
              cui-restapi--current-request-is-streamed
-             (if cui-restapi--url-buffer-last-position-marker
-                 (> (- (point-max) (marker-position cui-restapi--url-buffer-last-position-marker)) 10) ; "data: [DONE]" - speed optimization
-               t))
+             ;; (if cui-restapi--url-buffer-last-position-marker
+             ;;     (> (- (point-max) (marker-position cui-restapi--url-buffer-last-position-marker)) 10) ; "data: [DONE]" - speed optimization
+             ;;   t)
+             )
     (save-excursion
       (save-match-data ; without it cause error integer-or-marker-p nil in 'url-http-chunked-encoding-after-change-function`
         ;; Initialise or restore position.
@@ -1610,7 +1611,7 @@ Return JSOIN in plist format."
           (setq cui-restapi--url-buffer-last-position-marker
                 (copy-marker (point) t)))
 
-        (cui--debug "cui-restapi--url-request-on-change-function 1) %s" (- (point-max) (point)) url-http-end-of-headers cui-restapi--url-buffer-last-position-marker)
+        ;; (cui--debug "cui-restapi--url-request-on-change-function 1) %s" (- (point-max) (point)) url-http-end-of-headers cui-restapi--url-buffer-last-position-marker)
         (set-buffer-multibyte t) ; force UTF-8 for url-buffer
         ;; multiple JSON objects prefixed with "data: " or "event: " separated by empty line
         ;; This is a fast version of JSON decoding. We falback to slow version if error.
@@ -1626,7 +1627,7 @@ Return JSOIN in plist format."
                 (setq continue nil)
 
               ;; else
-              (cui--debug "cui-restapi--url-request-on-change-function 3) %s %s" (point) (point-max))
+              ;; (cui--debug "cui-restapi--url-request-on-change-function 3) %s %s" (point) (point-max))
 
               (let* ((kind (match-string-no-properties 1))
                      (payload-start (point))

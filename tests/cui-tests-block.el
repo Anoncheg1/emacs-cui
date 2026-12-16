@@ -1313,6 +1313,18 @@ test
 sasd\n")
       (cui-block--markdown-block-regions (point-min) (point-max))))))
 
+(ert-deftest cui-tests-block--markdown-subblocks-regions5 ()
+  (equal (with-temp-buffer
+           (insert "\n```\nbla\nbla\nbla\n```\nbla\nbla\nbla\n```\nbla\nbla\nbla\n```\nbla\nbla\nbla\n```")
+           (cui-block--markdown-block-regions (point-min) (point-max)))
+         '(2 18 34 50)))
+
+(ert-deftest cui-tests-block--markdown-subblocks-regions6 ()
+  (equal  (with-temp-buffer
+            (insert "\n```\nbla\nbla\nbla\n```\nla\nla\nla\n```\nbla\n[ai:]bla\nbla\n```\nbla\nbla\nbla\n```")
+            (cui-block--markdown-block-regions (point-min) (point-max)))
+          '(2 18 52 68)))
+
 ;; -=-= Test: `cui-block-fill-insert'
 (defvar cui-tests-block--fill-insert-insert-text "Give ASCII tree representing the evolution of Homo sapiens.
 
