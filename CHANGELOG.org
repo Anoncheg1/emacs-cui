@@ -1,5 +1,18 @@
 # -*- mode: org -*-
 
+* v1.1 [2026-12-02 Wed]
+
+- Better markdown highlighting with chat roles
+
+- add replacing curly (“) and (‘) with stright " and ' in optional hook.
+
+- much of code optimization for full url-retrive customization, example of custiomization added to README
+
+- optimization of processing input stream SSE reply, fix error handling here
+
+- better filling of lines and detecting quoted text.
+
+
 * v1.0 [2026-12-02 Wed]
 
 - Added pre-send hooks and improved block navigation/markdown formatting.

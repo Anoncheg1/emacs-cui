@@ -394,6 +394,7 @@ Or
  (cui-block-tags-replace (cui-block-get-content (cui-block-p) nil :export nil)
                          (list (cui-block-get-header-marker (cui-block-p)))))
 #+end_src
+
 ** Elisp: query LLM directly.
 Here is example that print result in asynchronous way.
 Service name and model string define all connection information.
