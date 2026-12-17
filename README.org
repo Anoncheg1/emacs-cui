@@ -33,7 +33,6 @@ Protocol: “OpenAI like” HTTP REST API. (url.el)
   - [[#optional-hooks-before-sending-request][Optional: hooks before sending request]]
   - [[#optional-markdown-folding][Optional: Markdown folding]]
   - [[#optional-bind-key-to-quote-with--current-word][Optional: bind key to quote with (`) current word]]
-  - [[#example-full-request-customization][Example: Full request customization]]
 - [[#chat-prefixes][Chat prefixes]]
 - [[#supported-parameteres-for-begin_cui][Supported parameteres for #+begin_cui]]
 - [[#debugging][Debugging]]
@@ -44,6 +43,7 @@ Protocol: “OpenAI like” HTTP REST API. (url.el)
   - [[#add-additional-parameters-to-json-request-body][Add additional parameters to JSON request body]]
   - [[#elisp-get-content-of-block][Elisp: Get content of block]]
   - [[#elisp-query-llm-directly][Elisp: query LLM directly.]]
+  - [[#example-full-request-customization][Example: Full request customization]]
 - [[#org-functions-for-block][Org functions for block]]
 - [[#tangling-and-noweb-notes][Tangling and noweb notes]]
 - [[#how-this-works][How this works?]]
@@ -261,124 +261,6 @@ To cycle block use command ~M-x cui-optional-cycle-block~ or add this advice to 
 #+end_src
 ** Optional: bind key to quote with (`) current word
 : (define-key cui-mode-map (kbd "C-c `") #'cui-optional-quote-word-or-region)
-** Example: Full request customization
-It is for ~:aiso~ service.
-We customize all aspects of HTTP request to site.
-#+begin_src elisp :lexical t :results none :exports code :eval no
-;; - Endpoint
-(plist-put cui-restapi-con-endpoints :aiso "https://api.ssl.so.com/sollm/v1/agent/chat?src=aiso_home_default&plat=common_agent&request_id=1796567884475&srcg=aiso_home_default")
-;; - HTTP method
-(when (equal cui-restapi-con-request-method "POST")
-  (setq cui-restapi-con-request-method nil))
-
-(setq cui-restapi-con-request-method
-      (plist-put cui-restapi-con-request-method :aiso "POST"))
-
-;; test
-;; (car (cui-restapi--get-values-enhanced cui-restapi-con-request-method :aiso))
-
-;; - HTTP headers
-(defun my/cui-restapi--get-headers (orig-fun &rest args)
-  (if (eq (cui-restapi--service-clear-dashes-keyword (nth 0 args)) :aiso)
-      '(("User-Agent" . "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0")
-        ("Accept" . "*/*")
-        ("Accept-Language" . "en-US,en;q=0.9")
-        ("Accept-Encoding" . "gzip, deflate, br, zstd")
-        ("Content-Type" . "application/json")
-        ("Origin" . "https://ai.so.com")
-        ("Sec-GPC" . "1")
-        ("Connection" . "keep-alive")
-        ("Cookie" . "QiHooGUID=469926AA51A41D09154BB1BF8CC78E50.1796567474706; __guid=81641095.3398310848239602700.1796567561067.9365")
-        ("Sec-Fetch-Dest" . "empty")
-        ("Sec-Fetch-Mode" . "cors")
-        ("Sec-Fetch-Site" . "same-site")
-        ("Priority" . "u=0"))
-    ;; else
-    (apply orig-fun args)))
-
-(advice-add 'cui-restapi--get-headers :around #'my/cui-restapi--get-headers)
-
-;; test:
-;; (cui-restapi--get-headers :aiso)
-
-;; - User-Agent - prevent duplication
-(when (eq cui-restapi-con-request-user-agent url-user-agent)
-  (setq cui-restapi-con-request-user-agent nil))
-(setq cui-restapi-con-request-user-agent
-      (plist-put cui-restapi-con-request-user-agent :aiso nil))
-;; test:
-;; (let ((agent (cui-restapi--get-values-enhanced cui-restapi-con-request-user-agent service)))
-;;                           (if agent
-;;                               (car agent)
-;;                             ;; else
-;;                             url-user-agent))
-;; - JSON body payload
-(defun my/cui-restapi--payload (orig-fun &rest args)
-  (let ((service (plist-get args :service))
-        (messages (plist-get args :messages)))
-    ;; (print (list service messages (eq (cui-restapi--service-clear-dashes-keyword service) :aiso)))
-
-  (if (eq (cui-restapi--service-clear-dashes-keyword service) :aiso)
-      (let ((inner-args (json-encode
-                         (list
-                          (cons "conversation_id" "4957bc738d5e7811")
-                          (cons "prompt" (cui-block-msgs--stringify-chat-messages messages))
-                          (cons "agent_id" "ask_ai")
-                          (cons "message_id" "")
-                          (cons "upload_files" [])
-                          (cons "context_id" "")
-                          (cons "intent" "")
-                          (cons "conv_type" "qa")))))
-        (cons (encode-coding-string
-         (json-encode `((args . ,inner-args)))
-         'utf-8) nil))
-    ;; else
-    (apply orig-fun args))))
-
-(advice-add 'cui-restapi--payload :around #'my/cui-restapi--payload)
-
-;; test
-;; (cui-restapi--payload :service 'aiso)
-
-;; - stream (SSE) response processing
-;; For records: data: {"id":41,"type":"message","display_title":"","conversation_id":"4957bc738d5e7811","message_id":"563f804fd3854ce2","message":{"component":"markdown","action":"append","title":"","content":"some staff。"},"created":1797210893990,"status":"running","stepId":"92312967ffe73e31"}
-(defun my/cui-restapi--normalize-response (orig-fun &rest args)
-  (or (apply orig-fun args)
-      (let* ((response (car args))
-             (response-type (plist-get response 'type)))
-        (or (when (or (string= response-type "message")
-                      (string= response-type "think"))
-              (let* ((message (plist-get response 'message))
-                     (content (plist-get message 'content)))
-                (cui--debug "cui-restapi--normalize-response N1")
-                (when content
-                  (let ((text (decode-coding-string (encode-coding-string content 'utf-8 't) 'utf-8)))
-                    (cui--debug "cui-restapi--normalize-response N2 %s" text)
-                    (when (not (string-empty-p text))
-                      (list (make-cui-block--response :type 'role :payload (if (string= response-type "message")
-                                                                               "assistant"
-                                                                             ;; else
-                                                                             "assistant_reason"))
-                            (make-cui-block--response :type 'text :payload text)))))))
-            (when (and (string= response-type "finish")
-                       (plist-get response 'message))
-              (let* ((message (plist-get response 'message))
-                     (error-message (plist-get message 'error))
-                     (error-code (plist-get message 'code)))
-                (cui--debug "cui-restapi--normalize-response N3 %s" error-code)
-                (if (and error-message error-code)
-                    (list
-                     (make-cui-block--response :type 'error :payload
-                                               (format "Code: %s Error: %s" error-code (decode-coding-string error-message 'utf-8))))
-                  ;; else
-                  (list (make-cui-block--response :type 'stop :payload "finish")))))))))
-
-;; (advice-add 'cui-restapi--normalize-response :around #'my/cui-restapi--normalize-response)
-
-;; - token
-(setq cui-restapi-con-token
-      (plist-put cui-restapi-con-token :aiso nil))
-#+end_src
 * Chat prefixes
 It is lines that starts with “[ROLE]:”, where ROLE may be (case not sensitive):
 - SYS-EVERYWHERE
@@ -522,6 +404,125 @@ Service name and model string define all connection information.
                        (lambda (result) (print (cui-restapi--get-single-response-text result)))
                        :messages '((:role user :content "test"))  ; chat
                        :stream nil))
+#+end_src
+
+** Example: Full request customization
+It is for ~:aiso~ service.
+We customize all aspects of HTTP request to site.
+#+begin_src elisp :lexical t :results none :exports code :eval no
+;; - Endpoint
+(plist-put cui-restapi-con-endpoints :aiso "https://api.ssl.so.com/sollm/v1/agent/chat?src=aiso_home_default&plat=common_agent&request_id=1796567884475&srcg=aiso_home_default")
+;; - HTTP method
+(when (equal cui-restapi-con-request-method "POST")
+  (setq cui-restapi-con-request-method nil))
+
+(setq cui-restapi-con-request-method
+      (plist-put cui-restapi-con-request-method :aiso "POST"))
+
+;; test
+;; (car (cui-restapi--get-values-enhanced cui-restapi-con-request-method :aiso))
+
+;; - HTTP headers
+(defun my/cui-restapi--get-headers (orig-fun &rest args)
+  (if (eq (cui-restapi--service-clear-dashes-keyword (nth 0 args)) :aiso)
+      '(("User-Agent" . "Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0")
+        ("Accept" . "*/*")
+        ("Accept-Language" . "en-US,en;q=0.9")
+        ("Accept-Encoding" . "gzip, deflate, br, zstd")
+        ("Content-Type" . "application/json")
+        ("Origin" . "https://ai.so.com")
+        ("Sec-GPC" . "1")
+        ("Connection" . "keep-alive")
+        ("Cookie" . "QiHooGUID=469926AA51A41D09154BB1BF8CC78E50.1796567474706; __guid=81641095.3398310848239602700.1796567561067.9365")
+        ("Sec-Fetch-Dest" . "empty")
+        ("Sec-Fetch-Mode" . "cors")
+        ("Sec-Fetch-Site" . "same-site")
+        ("Priority" . "u=0"))
+    ;; else
+    (apply orig-fun args)))
+
+(advice-add 'cui-restapi--get-headers :around #'my/cui-restapi--get-headers)
+
+;; test:
+;; (cui-restapi--get-headers :aiso)
+
+;; - User-Agent - prevent duplication
+(when (eq cui-restapi-con-request-user-agent url-user-agent)
+  (setq cui-restapi-con-request-user-agent nil))
+(setq cui-restapi-con-request-user-agent
+      (plist-put cui-restapi-con-request-user-agent :aiso nil))
+;; test:
+;; (let ((agent (cui-restapi--get-values-enhanced cui-restapi-con-request-user-agent service)))
+;;                           (if agent
+;;                               (car agent)
+;;                             ;; else
+;;                             url-user-agent))
+;; - JSON body payload
+(defun my/cui-restapi--payload (orig-fun &rest args)
+  (let ((service (plist-get args :service))
+        (messages (plist-get args :messages)))
+    ;; (print (list service messages (eq (cui-restapi--service-clear-dashes-keyword service) :aiso)))
+
+  (if (eq (cui-restapi--service-clear-dashes-keyword service) :aiso)
+      (let ((inner-args (json-encode
+                         (list
+                          (cons "conversation_id" "4957bc738d5e7811")
+                          (cons "prompt" (cui-block-msgs--stringify-chat-messages messages))
+                          (cons "agent_id" "ask_ai")
+                          (cons "message_id" "")
+                          (cons "upload_files" [])
+                          (cons "context_id" "")
+                          (cons "intent" "")
+                          (cons "conv_type" "qa")))))
+        (cons (encode-coding-string
+         (json-encode `((args . ,inner-args)))
+         'utf-8) nil))
+    ;; else
+    (apply orig-fun args))))
+
+(advice-add 'cui-restapi--payload :around #'my/cui-restapi--payload)
+
+;; test
+;; (cui-restapi--payload :service 'aiso)
+
+;; - stream (SSE) response processing
+;; For records: data: {"id":41,"type":"message","display_title":"","conversation_id":"4957bc738d5e7811","message_id":"563f804fd3854ce2","message":{"component":"markdown","action":"append","title":"","content":"some staff。"},"created":1797210893990,"status":"running","stepId":"92312967ffe73e31"}
+(defun my/cui-restapi--normalize-response (orig-fun &rest args)
+  (or (apply orig-fun args)
+      (let* ((response (car args))
+             (response-type (plist-get response 'type)))
+        (or (when (or (string= response-type "message")
+                      (string= response-type "think"))
+              (let* ((message (plist-get response 'message))
+                     (content (plist-get message 'content)))
+                (cui--debug "cui-restapi--normalize-response N1")
+                (when content
+                  (let ((text (decode-coding-string (encode-coding-string content 'utf-8 't) 'utf-8)))
+                    (cui--debug "cui-restapi--normalize-response N2 %s" text)
+                    (when (not (string-empty-p text))
+                      (list (make-cui-block--response :type 'role :payload (if (string= response-type "message")
+                                                                               "assistant"
+                                                                             ;; else
+                                                                             "assistant_reason"))
+                            (make-cui-block--response :type 'text :payload text)))))))
+            (when (and (string= response-type "finish")
+                       (plist-get response 'message))
+              (let* ((message (plist-get response 'message))
+                     (error-message (plist-get message 'error))
+                     (error-code (plist-get message 'code)))
+                (cui--debug "cui-restapi--normalize-response N3 %s" error-code)
+                (if (and error-message error-code)
+                    (list
+                     (make-cui-block--response :type 'error :payload
+                                               (format "Code: %s Error: %s" error-code (decode-coding-string error-message 'utf-8))))
+                  ;; else
+                  (list (make-cui-block--response :type 'stop :payload "finish")))))))))
+
+;; (advice-add 'cui-restapi--normalize-response :around #'my/cui-restapi--normalize-response)
+
+;; - token
+(setq cui-restapi-con-token
+      (plist-put cui-restapi-con-token :aiso nil))
 #+end_src
 
 * Org functions for block
