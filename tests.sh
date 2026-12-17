@@ -10,6 +10,23 @@ emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el \
 # block-msgs
 emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el \
    -l ./tests/cui-tests-msgs.el -f ert-run-tests-batch-and-exit || exit 1
+
+# block-tags without org-links
+emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el \
+      -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el \
+   -l ./tests/cui-tests-block-tags.el -f ert-run-tests-batch-and-exit || exit 1
+
+# cui without org-links
+emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-block-msgs.el \
+      -l cui-block-tags.el -l cui-timers.el -l cui-async1.el -l cui-restapi.el -l cui-prompt.el -l cui.el \
+    -l ./tests/cui-tests-cui.el -f ert-run-tests-batch-and-exit || exit 1
+
+if [ "$GITHUB_ACTIONS" = "true" ]; then
+  echo "Running in GitHub Actions"
+  pushd ..
+  git clone --depth=1 https://github.com/Anoncheg1/emacs-org-links.git
+  popd
+fi
 # block-tags
 emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l ../emacs-org-links/org-links.el \
       -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el \
