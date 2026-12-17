@@ -221,6 +221,8 @@ To cycle block use command ~M-x cui-optional-cycle-block~ or add this advice to 
 #+begin_src elisp :lexical t :results none :exports code :eval no
 (advice-add 'org-shifttab :around #'cui-optional-markdown-folding-shifttab-advice)
 #+end_src
+** Optional: bind key to quote with (`) current word
+: (define-key cui-mode-map (kbd "C-c `") #'cui-optional-quote-word-or-region)
 ** Example: Full request customization
 It is for ~:aiso~ service.
 We customize all aspects of HTTP request to site.

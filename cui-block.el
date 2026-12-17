@@ -798,30 +798,30 @@ Move pointer and modify the match data."
     (while (< (point) end)
       (let* ((loop-start (point))
              ;; 1) find next chat-prefix separator (or end if none).
-             (sep-found (re-search-forward cui-block--chat-prefixes-re end t))
-             (sep-beg (if sep-found (match-beginning 0) end))
-             (sep-end (if sep-found (match-end 0) end)))
+             (sep-end (or (and (re-search-forward cui-block--chat-prefixes-re end t)
+                               (match-end 0))
+                          end)))
         ;; rewind to loop-start: the markdown search must cover
-        ;; [loop-start, sep-beg), which starts *before* the separator.
+        ;; [loop-start, sep-end), which starts *before* the separator.
         (goto-char loop-start)
-        ;; 2) find markdown block, bounded by sep-beg.
-        (if (and (re-search-forward cui-block--markdown-beg-end-re sep-beg t)
+        ;; 2) find markdown block, bounded by sep-end.
+        (if (and (re-search-forward cui-block--markdown-beg-end-re sep-end t)
                  (setq markdown-beg (line-beginning-position))
-                 (re-search-forward cui-block--markdown-end-re sep-beg t))
+                 (re-search-forward cui-block--markdown-end-re sep-end t))
+
             (progn
               (push markdown-beg regions)
               (push (line-beginning-position) regions))
           ;; no block before separator: skip separator section
-          (goto-char (if sep-found sep-end end)))))
-    ;; trailing unterminated block
-    (when (and regions
-               (not (member markdown-beg regions))
-               (progn (goto-char markdown-beg)
-                      (looking-at cui-block--markdown-begin-re)))
-      (push markdown-beg regions)
-      (push end regions))
-    (when regions
-      (reverse regions))))
+          (goto-char sep-end))))
+    ;; add trailing unterminated block?
+    ;; (when (and regions
+    ;;            (not (member markdown-beg regions))
+    ;;            (progn (goto-char markdown-beg)
+    ;;                   (looking-at cui-block--markdown-begin-re)))
+    ;;   (push markdown-beg regions)
+    ;;   (push end regions))
+    (when regions (reverse regions))))
 
 
 (defun cui-block--markdown-between-block-regions (beg end &optional block-regions)
@@ -2095,67 +2095,55 @@ When KEEP-KEYWORD is non-nil, keep the #+RESULT keyword and just remove
 
 
 ;; -=-= Fontify: help functions
+
 (defun cui-block--fontify-markdown-subblocks (start end)
-  "Fontify ```language ... ``` fenced mardown code blocks.
-Support markdown blocks with and without language specified.
-We search for begining of block, then for end of block, then fontify
- with `org-src-font-lock-fontify-block'.
-Argument START and END are limits for searching."
-  ;; (print (list "cui-block--fontify-markdown-subblocks" start end))
-  (goto-char start)
-  (let ((case-fold-search t))
-    (while (and (< (point) end)
-                (re-search-forward cui-block--markdown-beg-end-re end t))
-      (let ((lang (match-string 1))
-            (block-begin (match-end 0))
-            (block-begin-begin (match-beginning 0)))
-        ;; no ``` at the same line
-        (when (re-search-forward cui-block--markdown-end-re end t)
-          (let ((block-end (match-beginning 0))
-                (block-end-end (match-end 0)))
-            ;; - fontify begin and end of markdown block
-            (remove-text-properties block-begin-begin block-begin
-                                    (list 'face '(org-block)))
-            (remove-text-properties block-end block-end-end
-                                    (list 'face '(org-block)))
-            (add-text-properties
-             block-begin-begin block-begin
-             '(face org-block-begin-line))
-            (add-text-properties
-             block-end block-end-end
-             '(face org-block-end-line))
+  "Fontify ```language ... ``` fenced markdown code blocks in START..END.
+Called by `cui-block--font-lock-fontify-markdown-blocks`.
+Delegates block discovery to `cui-block--markdown-block-regions'."
+  (let ((regions (cui-block--markdown-block-regions start end)))
+    (while regions
+      (let* ((block-begin-begin (pop regions))
+             (block-end         (pop regions))
+             (block-begin       (progn (goto-char block-begin-begin)
+                                       (end-of-line) (point)))
+             (block-end-end     (progn (goto-char block-end)
+                                       (end-of-line) (point)))
+             (lang              (progn (goto-char block-begin-begin)
+                                       (and (looking-at cui-block--markdown-begin-re)
+                                            (match-string 1))))
+             (src-face          (nth 1 (assoc-string lang org-src-block-faces t))))
+        ;; Fence line faces.
+        ;; (print (list block-begin-begin block-begin))
+        (remove-text-properties block-begin-begin block-begin '(face nil))
+        (remove-text-properties block-end block-end-end '(face nil))
+        (add-text-properties block-begin-begin block-begin
+                             '(face org-block-begin-line))
+        (add-text-properties block-end block-end-end
+                             '(face org-block-end-line))
+        ;; Code body faces.
+        (remove-text-properties block-begin block-end '(face nil org-emphasis))
+        (when src-face
+          (font-lock-append-text-property block-begin block-end 'face src-face))
+        (font-lock-append-text-property block-begin block-end 'face 'org-block)
+        ;; Fontify code inside markdown block via org-src.
+        ;; Fix for `org-src-font-lock-fontify-block' it should call `org-src-preserve-indentation-p' with mode,
+        ;;  to not call `org-element-at-point'.
+        ;; Debugger entered--Lisp error: (error "Invalid search bound (wrong side of point)")
+        ;;   re-search-forward()
+        ;;   org-element-paragraph-parser()
+        ;;   #f(compiled-function ()
+        ;;   org-element--parse-to()
+        ;;   org-element-at-point()
+        ;;   org-src-preserve-indentation-p()
+        ;;   org-src-font-lock-fontify-block(#("elisp")
+        ;;   cui-block--fontify-markdown-subblocks()
+        ;;   cui-block--font-lock-fontify-markdown-blocks()
+        (when (and lang (fboundp (org-src-get-lang-mode lang)))
+          (cl-letf (((symbol-function 'org-src-preserve-indentation-p)
+                     (lambda (&rest _args) t)))
+            (org-src-font-lock-fontify-block lang block-begin block-end)))))
+    (goto-char end)))
 
-            (remove-text-properties block-begin block-end '(face nil org-emphasis))
-
-            ;; Add Org faces.
-            (let ((src-face (nth 1 (assoc-string lang org-src-block-faces t))))
-              (when (or (facep src-face) (listp src-face))
-                (font-lock-append-text-property block-begin block-end 'face src-face))
-              (font-lock-append-text-property block-begin block-end 'face 'org-block))
-
-            (when (and lang
-                       (not (string-match-p "```" lang))
-                       (fboundp (org-src-get-lang-mode lang))) ; for org-src-font-lock-fontify-block
-              ;; - fontify code inside markdown block
-              ;; Fix for `org-src-font-lock-fontify-block' it should call `org-src-preserve-indentation-p' with mode,
-              ;;  to not call `org-element-at-point'.
-              ;; Debugger entered--Lisp error: (error "Invalid search bound (wrong side of point)")
-              ;;   re-search-forward()
-              ;;   org-element-paragraph-parser()
-              ;;   #f(compiled-function ()
-              ;;   org-element--parse-to()
-              ;;   org-element-at-point()
-              ;;   org-src-preserve-indentation-p()
-              ;;   org-src-font-lock-fontify-block(#("elisp")
-              ;;   cui-block--fontify-markdown-subblocks()
-              ;;   cui-block--font-lock-fontify-markdown-blocks()
-              (cl-letf (((symbol-function 'org-src-preserve-indentation-p)
-                         (lambda (&rest _args) t)))
-                (org-src-font-lock-fontify-block lang block-begin block-end))
-              ;; - text property
-              (put-text-property block-begin block-end
-                                 'cui-markdown-block t)
-              t)))))))
 
 
 (defun cui-block--fontify-org-tables (start end)
@@ -2217,7 +2205,6 @@ Argument START END are block begin and end, used as limits here."
   (goto-char start)
 
   (while (re-search-forward cui-block--markdown-header-re end t)
-    ;; (print (point))
 
     (let ((b1 (match-beginning 1))
           (e1 (match-end 1))
@@ -2401,11 +2388,14 @@ TODO: fontify if there is only end of cui block on page."
     ;; required by font lock mode:
     (goto-char limit))) ; return t
 
+
 (defun cui-block--font-lock-fontify-markdown-blocks (limit)
   "Fontify markdown subblocks in cui blocks, up to LIMIT.
 Used as separate function with `cui-block--font-lock-fontify-markdown-and-org'
 for applying after others to replace smaller elements.
-It firstly find CUI block begin and end and then ............
+It firstly find CUI block begin and end and then calls
+`cui-block--fontify-markdown-subblocks', which uses
+`cui-block--markdown-block-regions' for discovery.
 TODO: fontify if there is only end of cui block on page."
   ;; (print (list "cui-block--font-lock-fontify-markdown-and-org" (point) limit))
   (let ((case-fold-search t)

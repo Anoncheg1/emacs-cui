@@ -1288,7 +1288,7 @@ test
 (ert-deftest cui-tests-block--markdown-subblocks-regions3 ()
   (should
    (equal
-    '(2 26 30 44)
+    '(2 26)
     (with-temp-buffer
       (insert "
   ```elisp
@@ -1313,17 +1313,31 @@ test
 sasd\n")
       (cui-block--markdown-block-regions (point-min) (point-max))))))
 
+
 (ert-deftest cui-tests-block--markdown-subblocks-regions5 ()
   (equal (with-temp-buffer
-           (insert "\n```\nbla\nbla\nbla\n```\nbla\nbla\nbla\n```\nbla\nbla\nbla\n```\nbla\nbla\nbla\n```")
+           (insert "\n```\na\n```\nb\n```\nc\n```\nd\n```")
            (cui-block--markdown-block-regions (point-min) (point-max)))
-         '(2 18 34 50)))
+         '(2 8 14 20)))
 
 (ert-deftest cui-tests-block--markdown-subblocks-regions6 ()
-  (equal  (with-temp-buffer
-            (insert "\n```\nbla\nbla\nbla\n```\nla\nla\nla\n```\nbla\n[ai:]bla\nbla\n```\nbla\nbla\nbla\n```")
-            (cui-block--markdown-block-regions (point-min) (point-max)))
-          '(2 18 52 68)))
+  (equal (with-temp-buffer
+           (insert "\n```\na\n```\nb\n```\n[ai:]c\n```\nd\n```")
+           (cui-block--markdown-block-regions (point-min) (point-max)))
+         '(2 8 25 31)))
+
+(ert-deftest cui-tests-block--markdown-subblocks-regions7 ()
+  (equal (with-temp-buffer
+           (insert "\n```\na\n```\nb\n```\n[ai:]c\n```elisp\nd\n")
+           (cui-block--markdown-block-regions (point-min) (point-max)))
+         '(2 8)))
+
+(ert-deftest cui-tests-block--markdown-subblocks-regions8 ()
+  (equal (with-temp-buffer
+           (insert "\n```\na\n```\nb\n```\n[ai:]c\n```elisp\nd\n```\n")
+           (cui-block--markdown-block-regions (point-min) (point-max)))
+         '(2 8 25 36)))
+
 
 ;; -=-= Test: `cui-block-fill-insert'
 (defvar cui-tests-block--fill-insert-insert-text "Give ASCII tree representing the evolution of Homo sapiens.

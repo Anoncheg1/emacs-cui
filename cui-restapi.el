@@ -1612,7 +1612,7 @@ Return JSOIN in plist format."
                 (copy-marker (point) t)))
 
         ;; (cui--debug "cui-restapi--url-request-on-change-function 1) %s" (- (point-max) (point)) url-http-end-of-headers cui-restapi--url-buffer-last-position-marker)
-        (set-buffer-multibyte t) ; force UTF-8 for url-buffer
+        ;; (set-buffer-multibyte t) ; force UTF-8 for url-buffer - cause (error "This function can be called only in unibyte buffers")   zlib-decompress-region(633 688 t)  url-handle-content-transfer-encoding()
         ;; multiple JSON objects prefixed with "data: " or "event: " separated by empty line
         ;; This is a fast version of JSON decoding. We falback to slow version if error.
         (let ((case-fold-search nil)
