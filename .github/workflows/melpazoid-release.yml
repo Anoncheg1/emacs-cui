@@ -9,7 +9,7 @@ name: melpazoid-release
 'on': {release: {types: [published]}}
 
 jobs:
-  build:
+  Tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -18,103 +18,107 @@ jobs:
         emacs_version:
           - 29.1
           # - 29.2
-          - 29.3
+          # - 29.3
           - 29.4
           - 30.1
           - 31.1
           # - release-snapshot
     steps:
-      - name: Get repo to access in conteiner
+      - name: Get repo to access in container
         uses: actions/checkout@v6
         with:
           fetch-depth: 1
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: 3.12
-
-      - name: Install melpazoid
-        run: |
-          python -m pip install --upgrade pip
-          # sudo apt-get install emacs-nox && emacs --version
-          git clone https://github.com/riscy/melpazoid.git ~/melpazoid
-          pip install ~/melpazoid
 
       - name: Install Emacs
         uses: purcell/setup-emacs@v8.0
         with:
           version: ${{ matrix.emacs_version }}
 
-      - name: Tests async
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-async1.el -l ./tests/cui-tests-async1.el -f ert-run-tests-batch-and-exit
-      - name: Tests timers
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-timers.el -l ./tests/cui-tests-timers.el -f ert-run-tests-batch-and-exit
-      - name: Tests block
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l ./tests/cui-tests-block.el -f ert-run-tests-batch-and-exit
-      - name: Tests block msgs
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el -l ./tests/cui-tests-msgs.el -f ert-run-tests-batch-and-exit
-      - name: Tests block tags
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el -l ./tests/cui-tests-block-tags.el -f ert-run-tests-batch-and-exit
-         pushd ..
-         git clone --depth=1 https://github.com/Anoncheg1/emacs-org-links.git
-         popd
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l ../emacs-org-links/org-links.el -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el -l ./tests/cui-tests-block-tags.el -f ert-run-tests-batch-and-exit
-      - name: Tests restapi
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el -l cui-timers.el -l cui-async1.el -l cui-restapi.el -l ./tests/cui-tests-restapi.el -f ert-run-tests-batch-and-exit
-      - name: Tests optional
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-optional.el -l ./tests/cui-tests-optional.el -f ert-run-tests-batch-and-exit
-      - name: Tests prompt
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el -l cui-timers.el -l cui-async1.el -l cui-restapi.el -l cui-prompt.el -l ./tests/cui-tests-prompt.el -f ert-run-tests-batch-and-exit
-      - name: Tests cui
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el -l cui-timers.el -l cui-async1.el -l cui-restapi.el -l cui-prompt.el -l ../emacs-org-links/org-links.el -l cui.el -l ./tests/cui-tests-cui.el -f ert-run-tests-batch-and-exit
-      - name: Tests integ
-        run: |
-         emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el -l cui-timers.el -l cui-async1.el -l cui-restapi.el -l cui-prompt.el -l cui.el -l ./tests/cui-tests-integ.el -f ert-run-tests-batch-and-exit
-      # - name: Tests integllm - cause timeout fail
-      #   run: |
-      #    emacs -Q --batch --no-site-file -l ert.el -l cui-debug.el -l cui-block.el -l cui-block-msgs.el -l cui-block-tags.el -l cui-timers.el -l cui-async1.el -l cui-restapi.el -l cui-prompt.el -l cui.el -l ./tests/cui-tests-integllm.el -f ert-run-tests-batch-and-exit
+      - name: Tests
+        run: bash tests.sh
 
-      - name: Run
+
+  melpazoid-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Emacs
+        uses: purcell/setup-emacs@v8.0
+        with:
+          version: 31.1
+
+      - name: Install melpazoid Emacs dependencies
         env:
-          LOCAL_REPO: ${{ github.workspace }}
-          # RECIPE is your recipe as written for MELPA:
-          RECIPE: (cui :fetcher github :repo "Anoncheg1/emacs-cui")
-          # set this to false (or remove it) if the package isn't on MELPA:
-          EXIST_OK: true
+          HOME: ${{ runner.temp }}/melpazoid-home
         run: |
-          echo $GITHUB_REF
-          make -C ~/melpazoid 2>&1 | tee output.log
-          MAKE_EXIT=$?
-          [ $MAKE_EXIT -ne 0 ] && { echo "Make command failed, failing workflow"; exit 1; }
+          mkdir -p "$HOME"
+          emacs -Q --batch --eval "
+          (progn
+            (require 'package)
+            (setq package-archives
+                  '((\"gnu\" . \"https://elpa.gnu.org/packages/\")
+                    (\"melpa\" . \"https://melpa.org/packages/\")))
+            (package-initialize)
+            (package-refresh-contents)
+            (dolist (pkg '(package-lint pkg-info epl compat))
+              (unless (package-installed-p pkg)
+                (package-install pkg))))"
 
-          # Strip ANSI codes for clean analysis
-          sed -i 's/\x1b\[[0-9;]*m//g' output.log
+      - name: Run melpazoid Emacs checks without Docker
+        env:
+          HOME: ${{ runner.temp }}/melpazoid-home
+          ELISP_PATH: ${{ runner.temp }}/melpazoid-home/pkg
+        run: |
+          set -euo pipefail
+          echo "Emacs version:"
+          emacs --version
 
-          if grep "Warning" output.log | grep -v check-declare |  grep -q . ; then
-            echo "Warnings detected, failing workflow" ; exit 1
-          fi
-          if grep ': error: ' output.log | grep -q . ; then
-            echo "Error detected, failing workflow" ; exit 1
+          git clone --depth 1 https://github.com/riscy/melpazoid.git \
+            "$RUNNER_TEMP/melpazoid"
+
+          mkdir -p "$ELISP_PATH"
+          cp ./*.el "$ELISP_PATH/"
+          cp "$RUNNER_TEMP/melpazoid/melpazoid/melpazoid.el" "$ELISP_PATH/"
+
+          echo "Elisp files copied for checks:"
+          find "$ELISP_PATH" -maxdepth 1 -type f -name '*.el' \
+            -printf '  %f\n' | sort
+
+          cd "$ELISP_PATH"
+          NO_COLOR=1 PACKAGE_MAIN=cui.el \
+            emacs -Q --batch \
+              -l "$RUNNER_TEMP/melpazoid/docker/.emacs" \
+              -l melpazoid.el \
+              2>&1 | tee "$RUNNER_TEMP/output.log"
+
+          sed -i 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/output.log"
+
+          if [[ -s "$RUNNER_TEMP/output.log" ]]; then
+            echo "Melpazoid output is shown above."
+          else
+            echo "Melpazoid emitted no findings or diagnostics; empty output is normal when checks pass."
           fi
 
-          if grep -E ' with .?melpazoid' output.log | grep -q . ; then
-            grep -E ' with .?melpazoid' output.log
-            echo "Melpazoid warning detected, failing workflow" ; exit 1
+          if grep "Warning" "$RUNNER_TEMP/output.log" | grep -v check-declare; then
+            echo "Warnings detected, failing workflow"
+            exit 1
           fi
-          if grep ' with package-lint ' output.log | grep -q . ; then
-            echo "package-lint Warnings detected, failing workflow" ; exit 1
+          if grep ': error: ' "$RUNNER_TEMP/output.log"; then
+            echo "Error detected, failing workflow"
+            exit 1
           fi
-          if grep ' with checkdoc ' output.log | grep -q . ; then
-            echo "Checkdoc warning detected, failing workflow" ; exit 1
+          if grep -E ' with .?melpazoid' "$RUNNER_TEMP/output.log"; then
+            echo "Melpazoid warning detected, failing workflow"
+            exit 1
           fi
-          echo "normal"
+          if grep ' with package-lint ' "$RUNNER_TEMP/output.log"; then
+            echo "package-lint warnings detected, failing workflow"
+            exit 1
+          fi
+          if grep ' with checkdoc ' "$RUNNER_TEMP/output.log"; then
+            echo "Checkdoc warning detected, failing workflow"
+            exit 1
+          fi
+          echo "Melpazoid checks passed"
