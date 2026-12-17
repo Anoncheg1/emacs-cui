@@ -3,6 +3,8 @@
 [[https://github.com/Anoncheg1/emacs-cui/workflows/melpazoid-release/badge.svg]]
 [[https://stable.melpa.org/#/cui][file:https://stable.melpa.org/packages/cui-badge.svg]]
 
+#+OPTIONS: toc:2
+
 * CUI - chat user interface to LLMs and agents in Org blocks.
 
 *Version: 1.1*
