@@ -3,8 +3,6 @@
 [[https://github.com/Anoncheg1/emacs-cui/workflows/melpazoid-release/badge.svg]]
 [[https://stable.melpa.org/#/cui][file:https://stable.melpa.org/packages/cui-badge.svg]]
 
-#+OPTIONS: toc:2
-
 * CUI - chat user interface to LLMs and agents in Org blocks.
 
 *Version: 1.1*
@@ -14,6 +12,44 @@ Emacs package, provide block ~#+begin_cui~ in Org mode for communication with LL
 Protocol: “OpenAI like” HTTP REST API. (url.el)
 
 *Philosophy*: stateless, one-direction for text, extensibility and comfort.
+
+* Table of Contents
+- [[#features][Features]]
+- [[#screenshot][Screenshot]]
+- [[#prerequisites][Prerequisites]]
+- [[#files][Files]]
+  - [[#description][Description]]
+  - [[#relations][Relations]]
+- [[#supported-services-][Supported services]]
+- [[#installation][Installation]]
+  - [[#installation---from-melpa][Installation - from MELPA]]
+- [[#configuration][Configuration]]
+  - [[#connection][Connection]]
+  - [[#how-to-connect-to-not-supported-service][How to connect to not supported service?]]
+  - [[#fontification-configuration][Fontification configuration]]
+  - [[#auto-fill][Auto-fill]]
+  - [[#key-token-security-approaches-to-keep-it-safe][Key-Token security approaches to keep it safe]]
+  - [[#optional-hooks-after-receiving-answer][Optional: hooks after receiving answer]]
+  - [[#optional-hooks-before-sending-request][Optional: hooks before sending request]]
+  - [[#optional-markdown-folding][Optional: Markdown folding]]
+  - [[#optional-bind-key-to-quote-with--current-word][Optional: bind key to quote with (`) current word]]
+  - [[#example-full-request-customization][Example: Full request customization]]
+- [[#supported-role-chat-prefixes][Supported “[ROLE]:” chat prefixes]]
+- [[#supported-parameteres-for-begin_cui][Supported parameteres for #+begin_cui]]
+- [[#debugging][Debugging]]
+- [[#extension-guide][Extension guide]]
+  - [[#hooks-for-post-processing-of-llm-resonse][Hooks for post-processing of LLM resonse]]
+  - [[#hooks-for-for-pre-processing-of-requests-to-llm-or-text-of-blocks][Hooks for for pre-processing of requests to LLM or text of blocks]]
+  - [[#custom-roles][Custom roles]]
+  - [[#add-additional-parameters-to-json-request-body][Add additional parameters to JSON request body]]
+  - [[#elisp-get-content-of-block][Elisp: Get content of block]]
+  - [[#elisp-query-llm-directly][Elisp: query LLM directly.]]
+- [[#org-functions-for-block][Org functions for block]]
+- [[#tangling-and-noweb-notes][Tangling and noweb notes]]
+- [[#how-this-works][How this works?]]
+  - [[#how-images-sent][How images sent?]]
+- [[#other-packages][Other packages]]
+- [[#donate-sponsor-the-author][Donate, sponsor the author]]
 
 * Features:
 - *Tags and links* expansion of @ tags, Org [] links
