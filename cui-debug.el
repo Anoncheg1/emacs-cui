@@ -39,7 +39,7 @@
   :group 'cui)
 
 (defcustom cui-debug-flag nil
-  "Non-nil means, enable debugging."
+  "Non-nil means to enable debugging."
   :type 'boolean
   :group 'cui-debug)
 
