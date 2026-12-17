@@ -52,15 +52,17 @@ Protocol: “OpenAI like” HTTP REST API. (url.el)
 - [[#donate-sponsor-the-author][Donate, sponsor the author]]
 
 * Features:
-- *Tags and links* expansion of @ tags, Org [] links
-- *Noweb and tangling* support as if it is src block of Org mode
+- *Streamin and not streaming* SSE events format and one JSON piece HTTP
 - *Parallel requests* in the same or different buffer without blocking
 - *Highlighting* of markdown big blocks, tags and links, headers, bold text, Org tables, LaTeX
+- *Noweb and tangling* support as if it is src block of Org mode
 - *Request with image or audio* like ~@/a.jpg~ or ~[[/a.wav]]~ or ~[[file:/a.jpg]]~
 - *Xref jumping* For Elisp Markdown blocks
-- *Transparency* for inspecting raw data of request, powerful debugger
-- *Customization and autofilling*, hooks
-- *Prompt engineering* tools, there is ~:chain~ of calls out-of-the-box
+- *Inspecting tools* to see raw HTTP data and powerful debugger
+- *Autofilling by lines* and other helping hooks for request and response
+- *Prompt engineering* tools, such as ~:chain~ of calls, Elisp functions for requests
+- *Tags and links* expansion of @ tags, Org [] links
+- *Two Key for simple navigation* between messages
 - *No external dependencies*
 
 * Screenshot
